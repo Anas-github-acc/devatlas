@@ -1,23 +1,22 @@
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
-import type { Project } from "../lib/client";
-
-const TYPE_LABELS: Record<string, string> = {
-  website: "Website",
-  api: "API",
-  desktop: "Desktop",
-  local: "Local",
-  service: "Service",
-  automation: "Automation",
-  other: "Other",
-};
+import type { Project, ProjectStatus } from "../lib/client.ts";
+import {
+  displayStatus,
+  formatRelative,
+  formatResponseMs,
+  formatUptime,
+  isStale,
+} from "../lib/status.ts";
 
 /* Stagger variants — the parent Overview grid drives the stagger;
- * each card only fades/slides in (opacity + transform, GPU-cheap).
- * The inner .card-tilt div adds the CSS 3D hover tilt. */
+ * each card fades/slides in with a small rotateX for the CSS 3D
+ * feel (the grid has the perspective-1000 class). Opacity +
+ * transform only, GPU-cheap. The inner .card-tilt div adds the
+ * CSS 3D hover tilt. */
 export const cardVariants = {
-  hidden: { opacity: 0, y: 12 },
-  show: { opacity: 1, y: 0 },
+  hidden: { opacity: 0, y: 16, rotateX: 4 },
+  show: { opacity: 1, y: 0, rotateX: 0 },
 };
 
 export function StatusBadge({ project }: { project: Project }) {
@@ -45,44 +44,115 @@ export function StatusBadge({ project }: { project: Project }) {
   );
 }
 
-export default function ProjectCard({ project }: { project: Project }) {
+function LiveStatusBadge({ status }: { status: ProjectStatus }) {
+  const meta = displayStatus(status);
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ${meta.badge}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+      {meta.label}
+    </span>
+  );
+}
+
+export default function ProjectCard({
+  status,
+  onSelect,
+}: {
+  status: ProjectStatus;
+  onSelect: (status: ProjectStatus) => void;
+}) {
+  const project = status.project;
+  const latest = status.latest_check;
+  const stale = isStale(status);
+  const live = displayStatus(status);
+  const isDown = live.key === "down";
+
+  const openModal = () => onSelect(status);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openModal();
+    }
+  };
+
   return (
     <motion.article
       variants={cardVariants}
-      transition={{ duration: 0.3 }}
-      className="rounded-lg border border-line bg-panel"
+      transition={{ duration: 0.35, ease: "easeOut" }}
+      className={`cursor-pointer rounded-lg border bg-panel ${
+        isDown ? "border-red-900" : "border-line"
+      }`}
+      onClick={openModal}
+      onKeyDown={onKeyDown}
+      tabIndex={0}
+      role="button"
+      aria-label={`${project.name} quick view`}
     >
       <div className="card-tilt flex h-full flex-col gap-3 p-5">
         <div className="flex items-start justify-between gap-2">
           <Link
             to={`/projects/${project.id}`}
+            onClick={(e) => e.stopPropagation()}
             className="text-base font-semibold text-ink hover:text-accent"
           >
             {project.name}
           </Link>
-          <StatusBadge project={project} />
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <LiveStatusBadge status={status} />
+            {/* The live badge already says "Unverified" for
+                never-checked projects — a second identical badge
+                adds nothing, so the verified badge is hidden then. */}
+            {live.key !== "unverified" ? (
+              <StatusBadge project={project} />
+            ) : null}
+          </div>
         </div>
         {project.description ? (
           <p className="line-clamp-2 text-sm text-muted">
             {project.description}
           </p>
         ) : null}
-        <dl className="mt-auto grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Type</dt>
-          <dd>{TYPE_LABELS[project.type] ?? project.type}</dd>
-          <dt className="text-muted">Host</dt>
-          <dd className="truncate">{project.host ?? "—"}</dd>
-          <dt className="text-muted">Check every</dt>
-          <dd>{project.check_interval_minutes} min</dd>
-          <dt className="text-muted">Tier</dt>
-          <dd className="capitalize">{project.tier}</dd>
+        <dl className="mt-auto grid grid-cols-3 gap-x-2 gap-y-1 text-sm">
+          <div>
+            <dt className="text-xs text-muted">Response</dt>
+            <dd className="font-medium text-ink">
+              {formatResponseMs(latest?.response_ms ?? null)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">Uptime 24h</dt>
+            <dd className="font-medium text-ink">
+              {formatUptime(status.uptime_24h.uptime_pct)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">Last checked</dt>
+            <dd className="font-medium text-ink">
+              {formatRelative(latest?.checked_at ?? null)}
+            </dd>
+          </div>
         </dl>
+        {stale ? (
+          <p className="text-xs text-amber-300">
+            {latest
+              ? `Stale — last checked ${formatRelative(latest.checked_at)}`
+              : "Stale — no checks yet"}
+          </p>
+        ) : null}
+        {latest?.note ? (
+          <p className="truncate text-xs text-muted" title={latest.note}>
+            {latest.note}
+          </p>
+        ) : null}
         <div className="flex items-center gap-4 border-t border-line pt-3 text-sm">
           {project.live_url ? (
             <a
               href={project.live_url}
               target="_blank"
               rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
               className="text-accent hover:underline"
             >
               Open site
@@ -93,6 +163,7 @@ export default function ProjectCard({ project }: { project: Project }) {
               href={project.repo_url}
               target="_blank"
               rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
               className="text-accent hover:underline"
             >
               Repo
@@ -100,6 +171,7 @@ export default function ProjectCard({ project }: { project: Project }) {
           ) : null}
           <Link
             to={`/projects/${project.id}`}
+            onClick={(e) => e.stopPropagation()}
             className="ml-auto text-muted hover:text-ink"
           >
             Details

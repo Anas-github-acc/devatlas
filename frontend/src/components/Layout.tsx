@@ -20,9 +20,9 @@ export default function Layout() {
     <div className="min-h-screen bg-navy text-ink">
       <header className="border-b border-line">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
-          <Link to="/" className="flex items-center gap-2">
+          <Link to="/" className="flex shrink-0 items-center gap-2">
             <img src="/logo.svg" alt="DevAtlas logo" className="h-8 w-8" />
-            <span className="text-lg font-semibold tracking-tight">
+            <span className="hidden text-lg font-semibold tracking-tight sm:inline">
               DevAtlas
             </span>
           </Link>
@@ -41,7 +41,7 @@ export default function Layout() {
             <button
               type="button"
               onClick={handleLogout}
-              className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-ink hover:bg-panel-2"
+              className="whitespace-nowrap rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-ink hover:bg-panel-2"
             >
               Sign out
             </button>

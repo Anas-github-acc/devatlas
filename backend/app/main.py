@@ -853,6 +853,47 @@ def list_projects(include_archived: bool = False,
     return [_project_out(p) for p in rows]
 
 
+@app.get(f"{V1}/projects/overview")
+def projects_overview(user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """One call for the Overview page (Batch 3): every non-archived
+    project with its latest check, 24 h uptime and consecutive
+    failures, plus summary counts. All data comes from the Batch 2
+    poller tables — never mocked. A project with no check yet
+    reports latest_check None (honest empty state). Registered
+    before the /{project_id} routes so "overview" is never read
+    as a project id."""
+    projects = (db.query(Project)
+                .filter_by(user_id=user.id, archived=False)
+                .order_by(Project.created_at.desc(), Project.id.desc())
+                .all())
+    items = []
+    summary = {"total": 0, "live": 0, "warning": 0, "down": 0,
+               "unverified": 0}
+    for p in projects:
+        latest = poller.latest_check(db, p.id)
+        if latest is None:
+            bucket = "unverified"
+        elif latest.result == "up":
+            bucket = "live"
+        elif latest.result in ("slow", "cold-start"):
+            bucket = "warning"
+        elif latest.result == "down":
+            bucket = "down"
+        else:  # not_checked
+            bucket = "unverified"
+        summary[bucket] += 1
+        summary["total"] += 1
+        items.append({
+            "project": _project_out(p),
+            "latest_check": _check_out(latest) if latest else None,
+            "uptime_24h": poller.uptime(db, p.id, 24),
+            "consecutive_failures": poller.consecutive_failures(db, p.id),
+            "check_url": poller.check_url_for(p),
+        })
+    return {"projects": items, "summary": summary}
+
+
 @app.post(f"{V1}/projects", status_code=status.HTTP_201_CREATED)
 def create_project(body: ProjectIn, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
@@ -921,12 +962,25 @@ def unarchive_project(project_id: int, user: User = Depends(get_current_user),
 
 
 # ---------- status engine (Batch 2) --------------------------------------
+def _iso_utc(dt):
+    """ISO-8601 with an explicit UTC offset. DevAtlas stores naive
+    UTC datetimes (the utcnow_naive convention); a browser parses a
+    bare ISO string as LOCAL time, which shifted every relative
+    time in the UI by the viewer's offset — so the API must say UTC.
+    Batch 3: this is what makes 'Last checked x min ago' honest."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.isoformat() + "Z"
+    return dt.isoformat()
+
+
 def _check_out(c: Check) -> dict:
     return {
         "id": c.id, "project_id": c.project_id,
         "status_code": c.status_code, "response_ms": c.response_ms,
         "result": c.result, "note": c.note,
-        "checked_at": c.checked_at.isoformat() if c.checked_at else None,
+        "checked_at": _iso_utc(c.checked_at),
     }
 
 

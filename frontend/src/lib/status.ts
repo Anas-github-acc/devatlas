@@ -1,0 +1,129 @@
+/* Status display language (Batch 3) — one colour language everywhere,
+ * per plan §6: green = live, yellow = slow / cold-starting,
+ * red = down, grey = unverified / no data yet. All values come from
+ * the Batch 2 poller; nothing here invents a status.
+ */
+import type { CheckRow, ProjectStatus } from "./client.ts";
+
+export type DisplayStatusKey =
+  | "live"
+  | "warning"
+  | "down"
+  | "unverified"
+  | "nodata";
+
+export interface DisplayStatus {
+  key: DisplayStatusKey;
+  label: string;
+  /** Tailwind classes for the status dot. */
+  dot: string;
+  /** Tailwind classes for the status badge. */
+  badge: string;
+  /** Sort rank for the Overview grid: down first. */
+  rank: number;
+}
+
+const META: Record<DisplayStatusKey, DisplayStatus> = {
+  live: {
+    key: "live",
+    label: "Live",
+    dot: "bg-emerald-400",
+    badge:
+      "border border-emerald-900 bg-emerald-950 text-emerald-300",
+    rank: 2,
+  },
+  warning: {
+    key: "warning",
+    label: "Slow",
+    dot: "bg-amber-400",
+    badge: "border border-amber-900 bg-amber-950 text-amber-300",
+    rank: 1,
+  },
+  down: {
+    key: "down",
+    label: "Down",
+    dot: "bg-red-400",
+    badge: "border border-red-900 bg-red-950 text-red-300",
+    rank: 0,
+  },
+  unverified: {
+    key: "unverified",
+    label: "Unverified",
+    dot: "bg-slate-400",
+    badge: "border border-line bg-panel-2 text-muted",
+    rank: 3,
+  },
+  nodata: {
+    key: "nodata",
+    label: "No checks yet",
+    dot: "bg-slate-400",
+    badge: "border border-line bg-panel-2 text-muted",
+    rank: 3,
+  },
+};
+
+export function displayStatus(ps: ProjectStatus): DisplayStatus {
+  const latest = ps.latest_check;
+  if (latest === null) {
+    return ps.project.verified ? META.nodata : META.unverified;
+  }
+  switch (latest.result) {
+    case "up":
+      return META.live;
+    case "slow":
+      return { ...META.warning, label: "Slow" };
+    case "cold-start":
+      return { ...META.warning, label: "Cold start" };
+    case "down":
+      return META.down;
+    default:
+      return META.nodata;
+  }
+}
+
+/* Stale = no check row in the last 24 h (including never checked).
+ * Derived from real poller data at render time, never stored. The
+ * indicator does NOT claim project activity (commits/deploys) —
+ * that signal arrives with Batch 5's GitHub sync. */
+export const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+export function isStale(ps: ProjectStatus, now = Date.now()): boolean {
+  const at = ps.latest_check?.checked_at;
+  if (!at) return true;
+  // checked_at arrives with an explicit UTC offset ("Z") from the
+  // API (Batch 3 fix) — new Date() then parses it as UTC, not as
+  // the viewer's local time.
+  return now - new Date(at).getTime() > STALE_AFTER_MS;
+}
+
+export function formatRelative(iso: string | null, now = Date.now()): string {
+  if (!iso) return "Never";
+  const diff = now - new Date(iso).getTime();
+  if (diff < 0) return "just now";
+  if (diff < 60 * 1000) return "just now";
+  if (diff < 60 * 60 * 1000) {
+    const m = Math.floor(diff / (60 * 1000));
+    return `${m} min ago`;
+  }
+  if (diff < 24 * 60 * 60 * 1000) {
+    const h = Math.floor(diff / (60 * 60 * 1000));
+    return `${h} h ago`;
+  }
+  const d = Math.floor(diff / (24 * 60 * 60 * 1000));
+  return `${d} d ago`;
+}
+
+export function formatResponseMs(ms: number | null): string {
+  if (ms === null || ms === undefined) return "—";
+  if (ms >= 1000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${ms} ms`;
+}
+
+export function formatUptime(pct: number | null): string {
+  if (pct === null || pct === undefined) return "—";
+  return `${pct.toFixed(1)}%`;
+}
+
+export function formatCheck(check: CheckRow): string {
+  return `${check.result} · ${formatResponseMs(check.response_ms)} · ${formatRelative(check.checked_at)}`;
+}

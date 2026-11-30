@@ -155,6 +155,57 @@ export interface ProjectInput {
 }
 
 /* ------------------------------------------------------------------ */
+/* Status engine types (Batch 2 data, Batch 3 display)                 */
+/* ------------------------------------------------------------------ */
+
+export type CheckResult =
+  | "up"
+  | "slow"
+  | "down"
+  | "cold-start"
+  | "not_checked";
+
+export interface CheckRow {
+  id: number;
+  project_id: number;
+  status_code: number | null;
+  response_ms: number | null;
+  result: CheckResult;
+  note: string | null;
+  checked_at: string | null;
+}
+
+export interface ProjectUptime {
+  project_id: number;
+  hours: number;
+  checks: number;
+  up: number;
+  down: number;
+  uptime_pct: number | null;
+}
+
+export interface ProjectStatus {
+  project: Project;
+  latest_check: CheckRow | null;
+  uptime_24h: ProjectUptime;
+  consecutive_failures: number;
+  check_url: string | null;
+}
+
+export interface OverviewSummary {
+  total: number;
+  live: number;
+  warning: number;
+  down: number;
+  unverified: number;
+}
+
+export interface OverviewData {
+  projects: ProjectStatus[];
+  summary: OverviewSummary;
+}
+
+/* ------------------------------------------------------------------ */
 /* Auth endpoints                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -245,4 +296,14 @@ export const projectsApi = {
     api<Project>(`/api/v1/projects/${id}/archive`, { method: "POST" }),
   unarchive: (id: number) =>
     api<Project>(`/api/v1/projects/${id}/unarchive`, { method: "POST" }),
+  overview: () => api<OverviewData>("/api/v1/projects/overview"),
+  status: (id: number) =>
+    api<ProjectStatus>(`/api/v1/projects/${id}/status`),
+  checks: (id: number, limit = 5) =>
+    api<CheckRow[]>(`/api/v1/projects/${id}/checks?limit=${limit}`),
+  checkNow: (id: number) =>
+    api<{ ok: boolean; detail?: string; check: CheckRow | null }>(
+      `/api/v1/projects/${id}/check-now`,
+      { method: "POST" },
+    ),
 };
