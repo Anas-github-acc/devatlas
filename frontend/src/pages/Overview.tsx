@@ -13,6 +13,8 @@ import ProjectCard from "../components/ProjectCard.tsx";
 import ProjectModal from "../components/ProjectModal.tsx";
 import ActivityFeed from "../components/ActivityFeed.tsx";
 import CountUp from "../components/CountUp.tsx";
+import ResponseBarChart from "../components/ResponseBarChart.tsx";
+import StatusDonut from "../components/StatusDonut.tsx";
 import { ErrorBox, buttonPrimary } from "../components/ui.tsx";
 
 /* Stagger container — cards fan in on a curved arc (FleetFlow reel
@@ -259,6 +261,24 @@ export default function Overview() {
               ))}
             </ul>
           </section>
+        ) : null}
+
+        {/* Analytics — bar chart + donut (redesign round 2): real
+            data only, hand-rolled SVG, no chart library. */}
+        {data && summary ? (
+          <motion.div
+            initial={reduce ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: "easeOut", delay: 0.15 }}
+            className="mb-6 grid gap-4 lg:grid-cols-5"
+          >
+            <div className="glass rounded-xl p-5 lg:col-span-3">
+              <ResponseBarChart projects={data.projects} />
+            </div>
+            <div className="glass rounded-xl p-5 lg:col-span-2">
+              <StatusDonut summary={summary} />
+            </div>
+          </motion.div>
         ) : null}
       </motion.div>
 

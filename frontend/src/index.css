@@ -1,7 +1,10 @@
 @import "tailwindcss";
 
 /*
- * DevAtlas theme — navy #0F172A, sky blue #38BDF8, white #F8FAFC.
+ * DevAtlas theme — navy #0F172A base (kept), teal #2DD4BF accent with
+ * cyan #22D3EE secondary (redesign round 2, Khalid's "Color/theme
+ * বদলাও": the teal he himself picked for Rung on 2026-11-28).
+ * The logo stays sky-blue #38BDF8; the UI accent is teal now.
  * Solid colours only: no gradients. Glass is translucency + blur +
  * soft borders (Code XR glassmorphism reel) — never a colour
  * gradient, never decoration for its own sake. Normal Inter/system
@@ -14,7 +17,8 @@
   --color-panel: #16233b;
   --color-panel-2: #1b2a44;
   --color-line: #26374f;
-  --color-accent: #38bdf8;
+  --color-accent: #2dd4bf;
+  --color-accent-2: #22d3ee;
   --color-ink: #f8fafc;
   --color-muted: #94a3b8;
 }
