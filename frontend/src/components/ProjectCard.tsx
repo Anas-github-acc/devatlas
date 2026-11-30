@@ -1,6 +1,6 @@
-import { motion } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
 import { Link } from "react-router-dom";
-import type { Project, ProjectStatus } from "../lib/client.ts";
+import type { CheckRow, Project, ProjectStatus } from "../lib/client.ts";
 import {
   displayStatus,
   formatRelative,
@@ -8,15 +8,21 @@ import {
   formatUptime,
   isStale,
 } from "../lib/status.ts";
+import Sparkline, { type SparkTone } from "./Sparkline.tsx";
 
-/* Stagger variants — the parent Overview grid drives the stagger;
- * each card fades/slides in with a small rotateX for the CSS 3D
- * feel (the grid has the perspective-1000 class). Opacity +
+/* Arc-fan variants — the parent Overview grid drives the stagger;
+ * each card enters from a curved arc (rotateY alternates by column)
+ * and settles into the grid (FleetFlow reel style). Opacity +
  * transform only, GPU-cheap. The inner .card-tilt div adds the
  * CSS 3D hover tilt. */
-export const cardVariants = {
-  hidden: { opacity: 0, y: 16, rotateX: 4 },
-  show: { opacity: 1, y: 0, rotateX: 0 },
+export const cardVariants: Variants = {
+  hidden: (i: number) => ({
+    opacity: 0,
+    y: 24,
+    rotateX: 6,
+    rotateY: i % 2 === 0 ? -3 : 3,
+  }),
+  show: { opacity: 1, y: 0, rotateX: 0, rotateY: 0 },
 };
 
 export function StatusBadge({ project }: { project: Project }) {
@@ -56,11 +62,22 @@ function LiveStatusBadge({ status }: { status: ProjectStatus }) {
   );
 }
 
+function sparkTone(key: string): SparkTone {
+  if (key === "live") return "live";
+  if (key === "warning") return "warning";
+  if (key === "down") return "down";
+  return "muted";
+}
+
 export default function ProjectCard({
   status,
+  history,
+  index,
   onSelect,
 }: {
   status: ProjectStatus;
+  history?: CheckRow[];
+  index?: number;
   onSelect: (status: ProjectStatus) => void;
 }) {
   const project = status.project;
@@ -80,9 +97,10 @@ export default function ProjectCard({
   return (
     <motion.article
       variants={cardVariants}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      className={`cursor-pointer rounded-lg border bg-panel ${
-        isDown ? "border-red-900" : "border-line"
+      custom={index ?? 0}
+      transition={{ duration: 0.4, ease: "easeOut" }}
+      className={`cursor-pointer rounded-xl ${
+        isDown ? "glass-down" : "glass"
       }`}
       onClick={openModal}
       onKeyDown={onKeyDown}
@@ -114,6 +132,7 @@ export default function ProjectCard({
             {project.description}
           </p>
         ) : null}
+        <Sparkline checks={history ?? []} tone={sparkTone(live.key)} />
         <dl className="mt-auto grid grid-cols-3 gap-x-2 gap-y-1 text-sm">
           <div>
             <dt className="text-xs text-muted">Response</dt>
@@ -146,7 +165,7 @@ export default function ProjectCard({
             {latest.note}
           </p>
         ) : null}
-        <div className="flex items-center gap-4 border-t border-line pt-3 text-sm">
+        <div className="flex items-center gap-4 border-t border-white/10 pt-3 text-sm">
           {project.live_url ? (
             <a
               href={project.live_url}
