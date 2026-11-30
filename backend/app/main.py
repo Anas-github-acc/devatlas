@@ -1,0 +1,910 @@
+"""DevAtlas API — Batch 1: auth + project registry.
+
+Security model (same full method as Rung, adapted):
+- HttpOnly cookies (dv_*) + CSRF double-submit + Origin check on every
+  mutation (middleware covers all /api/v1 mutations automatically).
+- Security headers + 1 MiB body cap (middleware).
+- Argon2id passwords, 15-min access JWT, rotating refresh tokens with
+  reuse → revoke-family + 60 s grace.
+- Email verification enforced; no enumeration oracle anywhere (identical
+  responses + dummy Argon2 work on the miss paths).
+- Rate limits on every sensitive endpoint.
+"""
+import hashlib
+import hmac
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from datetime import timedelta
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from . import audit, mailer, ratelimit, totp
+from .auth import (
+    ACCESS_COOKIE,
+    CSRF_COOKIE,
+    REFRESH_COOKIE,
+    clear_auth_cookies,
+    create_access_token,
+    create_totp_pending_token,
+    decode_totp_pending_token,
+    get_current_user,
+    hash_password,
+    issue_tokens,
+    new_csrf_token,
+    refresh_tokens,
+    revoke_all_refresh_tokens,
+    revoke_refresh_token,
+    set_auth_cookies,
+    set_csrf_cookie,
+    set_session_marker,
+    verify_password,
+    verify_password_dummy,
+)
+from .config import (
+    CORS_ORIGINS,
+    EMAIL_CODE_EXPIRE_MINUTES,
+    EMAIL_CODE_LENGTH,
+    EMAIL_CODE_MAX_ATTEMPTS,
+    FRONTEND_URL,
+    IS_PROD,
+    MAX_BODY_BYTES,
+    MIN_PASSWORD_LENGTH,
+    RESEND_API_KEY,
+    RESET_TOKEN_EXPIRE_MINUTES,
+)
+from .db import Base, SessionLocal, engine, get_db
+from .localtime import utcnow_naive
+from .models import (
+    PROJECT_TIERS,
+    PROJECT_TYPES,
+    BackupCode,
+    EmailVerification,
+    PasswordResetToken,
+    Project,
+    RefreshToken,
+    TotpSecret,
+    User,
+)
+
+V1 = "/api/v1"
+_REGISTER_MESSAGE = "Check your email for the 6-digit code."
+
+
+# ---------- lifespan: run migrations on startup ---------------------------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Apply pending migrations before serving (same pattern as Rung).
+    # A stale schema must never serve traffic.
+    try:
+        from alembic import command
+        from alembic.config import Config
+
+        backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cfg = Config(os.path.join(backend_dir, "alembic.ini"))
+        cfg.set_main_option("script_location",
+                            os.path.join(backend_dir, "alembic"))
+        command.upgrade(cfg, "head")
+    except Exception as exc:  # noqa: BLE001 — startup must not hide this
+        audit.log("app.migration_failed", detail=str(exc)[:200])
+        raise
+    yield
+
+
+# Interactive API docs are public by default. Disable them outside local
+# dev so the full API surface is not advertised.
+_docs_kwargs = {} if not IS_PROD else {
+    "docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="DevAtlas API", version="1.0.0", lifespan=lifespan,
+              **_docs_kwargs)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+)
+
+
+# ---------- security headers + body size limit ---------------------------
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"  # no clickjacking
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+    response.headers["Permissions-Policy"] = (
+        "camera=(), microphone=(), geolocation=()")
+    # HSTS (browsers ignore this on plain-HTTP dev). The CSP is the full
+    # companion set in production (the API returns JSON, so
+    # script-src 'self' is safe here). Dev keeps frame-ancestors only —
+    # /docs loads CDN scripts and would break under script-src 'self'.
+    response.headers["Strict-Transport-Security"] = (
+        "max-age=63072000; includeSubDomains")
+    response.headers["Content-Security-Policy"] = (
+        "script-src 'self'; object-src 'none'; base-uri 'none'; "
+        "frame-ancestors 'none'") if IS_PROD else "frame-ancestors 'none'"
+    return response
+
+
+class _BodySizeLimitMiddleware:
+    """Enforces MAX_BODY_BYTES on the body actually read — including
+    chunked transfer encoding, which has no Content-Length. Buffers the
+    body (bounded by the cap), answers 413 before the app ever runs
+    when it is over the cap, and replays the buffered body downstream.
+    No endpoint streams request bodies (JSON API only), so buffering
+    is safe."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1")
+                   for k, v in scope.get("headers", [])}
+        declared = 0
+        if "content-length" in headers:
+            try:
+                declared = int(headers["content-length"])
+            except ValueError:
+                declared = 0
+        if declared > MAX_BODY_BYTES:
+            response = JSONResponse({"detail": "Request body too large"},
+                                    status_code=413)
+            await response(scope, receive, send)
+            return
+        messages = []
+        total = 0
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] == "http.request":
+                total += len(message.get("body", b""))
+                if total > MAX_BODY_BYTES:
+                    response = JSONResponse(
+                        {"detail": "Request body too large"}, status_code=413)
+                    await response(scope, receive, send)
+                    return
+            if message["type"] != "http.request" or not message.get(
+                    "more_body", False):
+                break
+        it = iter(messages)
+
+        async def replay():
+            try:
+                return next(it)
+            except StopIteration:
+                return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(_BodySizeLimitMiddleware)
+
+
+# ---------- CSRF protection ------------------------------------------------
+# A middleware (not a per-endpoint dependency) covers every mutation
+# automatically, and a future mutation cannot forget the check. It only
+# reads headers + cookies (never the body), and returns a JSONResponse
+# 403 directly: an http middleware cannot raise HTTPException into a
+# response.
+def _csrf_failure(request: Request) -> str | None:
+    """Returns a 403 detail string if the mutation fails CSRF, else
+    None. One detail for every failure so a probe learns nothing about
+    which gate tripped."""
+    # (1) Double-submit: X-CSRF-Token must equal the dv_csrf cookie.
+    header = request.headers.get("x-csrf-token")
+    cookie = request.cookies.get(CSRF_COOKIE)
+    if not header or not cookie or not hmac.compare_digest(header, cookie):
+        return "csrf_check_failed"
+    # (2) Origin: the Origin header (or Referer if Origin is absent)
+    # must be in the exact CORS allowlist; both absent -> reject.
+    # Browsers always send Origin on a fetch POST; page JS cannot
+    # spoof it (forbidden header). SameSite is NOT a layer here: prod
+    # cookies are SameSite=None, which by definition sends them
+    # cross-site.
+    origin = request.headers.get("origin")
+    if origin is None:
+        referer = request.headers.get("referer")
+        if referer and "://" in referer:
+            origin = referer.split("://", 1)[0] + "://" + \
+                referer.split("://", 1)[1].split("/")[0]
+    if origin is None or origin not in CORS_ORIGINS:
+        return "csrf_check_failed"
+    return None
+
+
+@app.middleware("http")
+async def _csrf_protect(request: Request, call_next):
+    if (request.method in ("POST", "PUT", "PATCH", "DELETE")
+            and request.url.path.startswith("/api/v1")):
+        detail = _csrf_failure(request)
+        if detail is not None:
+            return JSONResponse({"detail": detail}, status_code=403)
+    return await call_next(request)
+
+
+# ---------- helpers --------------------------------------------------------
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _hash_code(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _issue_email_code(db: Session, user: User) -> bool:
+    """Creates a fresh 6-digit code (old unused rows die first, so
+    exactly one live code exists) and sends it. Returns True if sent
+    (the dev outbox counts as sent)."""
+    db.query(EmailVerification).filter(
+        EmailVerification.user_id == user.id,
+        EmailVerification.used_at.is_(None)).delete()
+    code = "".join(secrets.choice("0123456789")
+                   for _ in range(EMAIL_CODE_LENGTH))
+    db.add(EmailVerification(
+        user_id=user.id, email=user.email, code_hash=_hash_code(code),
+        expires_at=utcnow_naive() + timedelta(
+            minutes=EMAIL_CODE_EXPIRE_MINUTES),
+    ))
+    db.commit()
+    return mailer.send_verification_code(user.email, code)
+
+
+def _record_mail_failure(email: str, kind: str) -> None:
+    audit.log("mail.failed", email=email, detail=kind)
+
+
+def _auth_out(response: Response, db: Session, user: User,
+              rotate_csrf: bool = True) -> dict:
+    """Issues tokens + cookies and returns the AuthOut body. CSRF is
+    rotated on login/verify (not on refresh)."""
+    tokens = issue_tokens(db, user.id)
+    csrf = new_csrf_token() if rotate_csrf else None
+    set_auth_cookies(response, tokens["access_token"],
+                     tokens["refresh_token"], csrf)
+    return {"email": user.email, "csrf_token": csrf}
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug or "project"
+
+
+def _unique_slug(db: Session, user_id: int, base: str) -> str:
+    slug = base
+    n = 2
+    while db.query(Project).filter_by(user_id=user_id, slug=slug).first():
+        slug = f"{base}-{n}"
+        n += 1
+    return slug
+
+
+def _get_project_or_404(db: Session, user_id: int, project_id: int) -> Project:
+    project = db.query(Project).filter_by(id=project_id,
+                                          user_id=user_id).first()
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    return project
+
+
+def _project_out(p: Project) -> dict:
+    return {
+        "id": p.id, "name": p.name, "slug": p.slug,
+        "description": p.description, "type": p.type,
+        "live_url": p.live_url, "health_url": p.health_url,
+        "repo_url": p.repo_url, "host": p.host,
+        "check_interval_minutes": p.check_interval_minutes,
+        "tier": p.tier, "verified": p.verified,
+        "verified_note": p.verified_note, "archived": p.archived,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+    }
+
+
+# ---------- schemas --------------------------------------------------------
+# Every string input is length-bounded so no endpoint accepts an
+# unbounded body. EmailStr already validates the format.
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class VerifyEmailIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+
+
+class ResendCodeIn(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=1, max_length=2048)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+class TotpVerifyIn(BaseModel):
+    pre_token: str = Field(min_length=1, max_length=2048)
+    code: str = Field(min_length=6, max_length=12)
+
+
+class TotpEnableIn(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class AuthOut(BaseModel):
+    email: EmailStr
+    csrf_token: str | None = None
+
+
+def _http_url(v: str | None) -> str | None:
+    if v is None:
+        return None
+    v = v.strip()
+    if not (v.startswith("http://") or v.startswith("https://")):
+        raise ValueError("URL must start with http:// or https://")
+    return v
+
+
+class ProjectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # verified/archived are
+    # server-determined and must never be settable through the API.
+
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=2000)
+    type: str = Field(default="website")
+    live_url: str | None = Field(default=None, max_length=2048)
+    health_url: str | None = Field(default=None, max_length=2048)
+    repo_url: str | None = Field(default=None, max_length=2048)
+    host: str | None = Field(default=None, max_length=200)
+    check_interval_minutes: int = Field(default=5, ge=1, le=60)
+    tier: str = Field(default="free")
+
+    @field_validator("type")
+    @classmethod
+    def _check_type(cls, v: str) -> str:
+        if v not in PROJECT_TYPES:
+            raise ValueError(f"type must be one of {', '.join(PROJECT_TYPES)}")
+        return v
+
+    @field_validator("tier")
+    @classmethod
+    def _check_tier(cls, v: str) -> str:
+        if v not in PROJECT_TIERS:
+            raise ValueError(f"tier must be one of {', '.join(PROJECT_TIERS)}")
+        return v
+
+    @field_validator("live_url", "health_url", "repo_url")
+    @classmethod
+    def _check_url(cls, v: str | None) -> str | None:
+        return _http_url(v)
+
+
+class ProjectPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=2000)
+    type: str | None = Field(default=None)
+    live_url: str | None = Field(default=None, max_length=2048)
+    health_url: str | None = Field(default=None, max_length=2048)
+    repo_url: str | None = Field(default=None, max_length=2048)
+    host: str | None = Field(default=None, max_length=200)
+    check_interval_minutes: int | None = Field(default=None, ge=1, le=60)
+    tier: str | None = Field(default=None)
+
+    @field_validator("type")
+    @classmethod
+    def _check_type(cls, v: str | None) -> str | None:
+        if v is not None and v not in PROJECT_TYPES:
+            raise ValueError(f"type must be one of {', '.join(PROJECT_TYPES)}")
+        return v
+
+    @field_validator("tier")
+    @classmethod
+    def _check_tier(cls, v: str | None) -> str | None:
+        if v is not None and v not in PROJECT_TIERS:
+            raise ValueError(f"tier must be one of {', '.join(PROJECT_TIERS)}")
+        return v
+
+    @field_validator("live_url", "health_url", "repo_url")
+    @classmethod
+    def _check_url(cls, v: str | None) -> str | None:
+        return _http_url(v)
+
+
+# ---------- root + health --------------------------------------------------
+@app.get("/")
+def root():
+    return {"service": "devatlas", "version": "1.0.0"}
+
+
+@app.get(f"{V1}/health")
+def health():
+    """DB-backed health: SELECT 1 + the alembic version. A 200 here
+    means the app can actually serve, not just that the process is up."""
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+            row = db.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).first()
+            alembic_version = row[0] if row else None
+        db_ok = True
+    except Exception as exc:  # noqa: BLE001 — health must report, not crash
+        audit.log("health.db_failed", detail=str(exc)[:200])
+        db_ok = False
+        alembic_version = None
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "service": "devatlas",
+        "db": "ok" if db_ok else "error",
+        "alembic": alembic_version,
+        "mail": {"configured": bool(RESEND_API_KEY)},
+    }
+
+
+# ---------- auth -----------------------------------------------------------
+@app.get(f"{V1}/auth/csrf")
+def get_csrf(request: Request, response: Response):
+    """Issues the CSRF token. Idempotent: if a dv_csrf cookie is
+    already present, its value is returned (no rotation)."""
+    token = request.cookies.get(CSRF_COOKIE) or new_csrf_token()
+    set_csrf_cookie(response, token)
+    return {"csrf_token": token}
+
+
+@app.get(f"{V1}/auth/cookie-probe")
+def cookie_probe(request: Request):
+    """Lets the frontend detect a browser that blocks cookies: after
+    login, if the access cookie does not come back, the session did
+    not stick."""
+    return {"cookies_ok": ACCESS_COOKIE in request.cookies}
+
+
+@app.post(f"{V1}/auth/register", status_code=status.HTTP_201_CREATED)
+def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    """Creates an UNVERIFIED account and emails a 6-digit code. The
+    response is identical whether the email is new, already registered
+    and unverified (a fresh code is sent), or already registered and
+    verified — no account enumeration. No tokens are issued until the
+    code is verified. Rate-limited per email (1/min, 5/hour) and per
+    IP (10 registrations/hour)."""
+    ratelimit.check_endpoint_allowed("auth/register", _client_ip(request))
+    ratelimit.check_resend_allowed(body.email)
+    ratelimit.record_resend(body.email)
+    existing = db.query(User).filter_by(email=body.email).first()
+    if existing is not None:
+        if not existing.email_verified:
+            _issue_email_code(db, existing)
+        else:
+            # Burn the same Argon2 time as the new-account path so
+            # both paths cost the same (no timing oracle).
+            verify_password_dummy(body.password)
+        return {"email": body.email, "verification_required": True,
+                "message": _REGISTER_MESSAGE}
+    user = User(email=body.email, password_hash=hash_password(body.password))
+    db.add(user)
+    db.commit()
+    sent = _issue_email_code(db, user)
+    if not sent and RESEND_API_KEY:
+        # Production mailer failed: the account exists but the user has
+        # no code — say so plainly instead of stranding them.
+        _record_mail_failure(body.email, "verification-code")
+        raise HTTPException(
+            503, "Could not send the verification email — try again")
+    return {"email": body.email, "verification_required": True,
+            "message": _REGISTER_MESSAGE}
+
+
+@app.post(f"{V1}/auth/verify-email", response_model=AuthOut)
+def verify_email(body: VerifyEmailIn, response: Response, db: Session = Depends(get_db)):
+    """Checks the 6-digit signup code. Wrong codes, expired codes and
+    unknown emails all give the same generic 400 (no enumeration)."""
+    user = db.query(User).filter_by(email=body.email).first()
+    if user is None:
+        raise HTTPException(400, "Invalid or expired code")
+    row = (db.query(EmailVerification)
+           .filter_by(user_id=user.id, used_at=None)
+           .order_by(EmailVerification.created_at.desc()).first())
+    if row is None or row.expires_at < utcnow_naive():
+        raise HTTPException(400, "Invalid or expired code")
+    if row.attempts >= EMAIL_CODE_MAX_ATTEMPTS:
+        row.used_at = utcnow_naive()
+        db.commit()
+        raise HTTPException(400, "Too many wrong attempts — request a new code")
+    if not hmac.compare_digest(row.code_hash, _hash_code(body.code)):
+        row.attempts += 1
+        db.commit()
+        raise HTTPException(400, "Invalid or expired code")
+    row.used_at = utcnow_naive()
+    user.email_verified = True
+    db.commit()
+    return _auth_out(response, db, user)
+
+
+@app.post(f"{V1}/auth/resend-code")
+def resend_code(body: ResendCodeIn, db: Session = Depends(get_db)):
+    """Re-sends the signup code. The response and the rate limit are
+    the same for existing and unknown emails — no enumeration."""
+    ratelimit.check_resend_allowed(body.email)
+    user = db.query(User).filter_by(email=body.email).first()
+    if user is not None and not user.email_verified:
+        _issue_email_code(db, user)
+    ratelimit.record_resend(body.email)
+    return {"ok": True, "message": _REGISTER_MESSAGE}
+
+
+def _issue_reset_token(db: Session, user: User, send_fn=None) -> bool:
+    """Creates a single-use reset token row and mails the link.
+    Returns True if it was sent — the dev outbox counts as sent.
+    The old token stays valid until the new one is actually sent;
+    old rows are only deleted AFTER a successful send."""
+    raw = secrets.token_urlsafe(32)
+    row = PasswordResetToken(
+        user_id=user.id, token_hash=_hash_code(raw),
+        expires_at=utcnow_naive() + timedelta(
+            minutes=RESET_TOKEN_EXPIRE_MINUTES),
+    )
+    db.add(row)
+    db.commit()
+    reset_url = f"{FRONTEND_URL}/auth/reset?token={raw}"
+    send = send_fn or mailer.send_password_reset
+    sent = send(user.email, reset_url)
+    if sent:
+        db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.id != row.id,
+            PasswordResetToken.used_at.is_(None)).delete()
+    else:
+        db.delete(row)
+    db.commit()
+    return sent
+
+
+@app.post(f"{V1}/auth/forgot-password")
+def forgot_password(body: ForgotPasswordIn, request: Request,
+                    db: Session = Depends(get_db)):
+    """Starts a password reset. The response is identical whether the
+    email exists or not — no account enumeration. Rate-limited per
+    email (1/min, 5/hour). The reset link is single-use, 30 minutes."""
+    ratelimit.check_forgot_allowed(body.email)
+    ratelimit.record_forgot(body.email)
+    user = db.query(User).filter_by(email=body.email).first()
+    if user is not None:
+        if not _issue_reset_token(db, user):
+            _record_mail_failure(body.email, "forgot-password")
+    return {"ok": True,
+            "message": "If an account exists for this email, a reset link was sent."}
+
+
+@app.post(f"{V1}/auth/reset-password")
+def reset_password(body: ResetPasswordIn, request: Request, db: Session = Depends(get_db)):
+    """Completes a password reset. Every failure is the same generic
+    400 — the token is never confirmed to exist. On success the token
+    is consumed and ALL refresh tokens are revoked, so every other
+    session is signed out."""
+    ip = _client_ip(request)
+    ratelimit.check_reset_attempt_allowed(ip)
+    ratelimit.record_reset_attempt(ip)
+    row = db.query(PasswordResetToken).filter_by(
+        token_hash=_hash_code(body.token)).first()
+    if row is None or row.used_at is not None or row.expires_at < utcnow_naive():
+        raise HTTPException(400, "Invalid or expired reset link")
+    user = db.get(User, row.user_id)
+    if user is None:
+        raise HTTPException(400, "Invalid or expired reset link")
+    row.used_at = utcnow_naive()
+    user.password_hash = hash_password(body.new_password)
+    db.commit()
+    revoke_all_refresh_tokens(db, user.id)
+    return {"ok": True, "message": "Password reset — sign in with your new password"}
+
+
+@app.post(f"{V1}/auth/change-password")
+def change_password(body: ChangePasswordIn, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Rotates the password for a signed-in user. The current password
+    must match; all other sessions are signed out (refresh family
+    revoked)."""
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(401, "Current password is wrong")
+    user.password_hash = hash_password(body.new_password)
+    db.commit()
+    revoke_all_refresh_tokens(db, user.id)
+    return {"ok": True, "message": "Password changed — sign in again on other devices"}
+
+
+@app.post(f"{V1}/auth/login")
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Password step. Returns AuthOut — or {totp_required, pre_token}
+    when 2FA is on, or 403 when the signup code was never verified.
+    Wrong email and wrong password give the same 401 after the same
+    Argon2 work (no oracle); 5 failures in 15 minutes from one
+    (account, IP) pair lock that pair for 15 minutes."""
+    ip = _client_ip(request)
+    ratelimit.check_login_allowed(ip, body.email)
+    user = db.query(User).filter_by(email=body.email).first()
+    if user is None or not verify_password(body.password, user.password_hash):
+        if user is None:
+            verify_password_dummy(body.password)  # same cost, no oracle
+        ratelimit.record_login_failure(ip, body.email)
+        raise HTTPException(401, "Wrong email or password")
+    ratelimit.record_login_success(body.email)
+    if not user.email_verified:
+        raise HTTPException(
+            403, "Email not verified — enter the code sent to your inbox")
+    if user.totp_enabled:
+        return {"totp_required": True,
+                "pre_token": create_totp_pending_token(user.id),
+                "email": user.email}
+    return _auth_out(response, db, user)
+
+
+@app.post(f"{V1}/auth/2fa/verify", response_model=AuthOut)
+def totp_verify(body: TotpVerifyIn, response: Response, db: Session = Depends(get_db)):
+    """Second step of a 2FA login. Accepts a 6-digit authenticator
+    code or an 8-character backup code (single use)."""
+    user_id = decode_totp_pending_token(body.pre_token)
+    if user_id is None:
+        raise HTTPException(401, "Login session expired — sign in again")
+    user = db.get(User, user_id)
+    if user is None or not user.totp_enabled:
+        raise HTTPException(401, "Login session expired — sign in again")
+    ratelimit.check_totp_allowed(user.id)
+    code = body.code.strip().replace(" ", "").replace("-", "")
+    ok = False
+    row = db.query(TotpSecret).filter_by(user_id=user.id).first()
+    if row is not None:
+        secret = totp.decrypt_secret(row.secret_encrypted)
+        if secret is not None and totp.verify_code(secret, code):
+            ok = True
+    if not ok and len(code) == 8:
+        # Backup code: single use, then marked.
+        for bc in db.query(BackupCode).filter_by(
+                user_id=user.id, used_at=None).all():
+            if totp.backup_code_matches(code, bc.code_hash):
+                bc.used_at = utcnow_naive()
+                db.commit()
+                ok = True
+                break
+    if not ok:
+        ratelimit.record_totp_failure(user.id)
+        raise HTTPException(401, "Wrong code")
+    ratelimit.record_totp_success(user.id)
+    return _auth_out(response, db, user)
+
+
+@app.post(f"{V1}/auth/refresh", response_model=AuthOut)
+def refresh(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Rotates the refresh token. The CSRF token is NOT rotated here."""
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw:
+        raise HTTPException(401, "Missing refresh token")
+    result = refresh_tokens(db, raw)
+    if result is None:
+        raise HTTPException(401, "Invalid refresh token")
+    tokens, _user_id = result
+    set_auth_cookies(response, tokens["access_token"],
+                     tokens["refresh_token"], None)
+    user = db.get(User, _user_id)
+    return {"email": user.email if user else "", "csrf_token": None}
+
+
+@app.post(f"{V1}/auth/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Revokes this refresh token and clears all auth cookies."""
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if raw:
+        revoke_refresh_token(db, raw)
+    clear_auth_cookies(response)
+    return {"ok": True}
+
+
+@app.post(f"{V1}/auth/logout-all")
+def logout_all(response: Response, user: User = Depends(get_current_user),
+               db: Session = Depends(get_db)):
+    """Revokes every refresh token of the user and clears cookies."""
+    revoke_all_refresh_tokens(db, user.id)
+    clear_auth_cookies(response)
+    return {"ok": True}
+
+
+@app.get(f"{V1}/auth/2fa/status")
+def totp_status(user: User = Depends(get_current_user)):
+    return {"totp_enabled": user.totp_enabled}
+
+
+@app.post(f"{V1}/auth/2fa/setup")
+def totp_setup(body: PasswordIn, user: User = Depends(get_current_user),
+               db: Session = Depends(get_db)):
+    """Starts 2FA setup: verifies the password, stores a fresh
+    encrypted secret (replacing any unfinished setup), and returns the
+    provisioning URI + secret (shown once — the frontend renders the
+    QR code). 2FA is NOT enabled until /2fa/enable verifies a code."""
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Wrong password")
+    secret = totp.generate_secret()
+    row = db.query(TotpSecret).filter_by(user_id=user.id).first()
+    if row is None:
+        row = TotpSecret(user_id=user.id,
+                         secret_encrypted=totp.encrypt_secret(secret))
+        db.add(row)
+    else:
+        row.secret_encrypted = totp.encrypt_secret(secret)
+    db.commit()
+    return {"provisioning_uri": totp.provisioning_uri(secret, user.email),
+            "secret": secret}
+
+
+@app.post(f"{V1}/auth/2fa/enable")
+def totp_enable(body: TotpEnableIn, user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    """Enables 2FA after verifying a code against the stored secret.
+    Returns the backup codes (shown once)."""
+    row = db.query(TotpSecret).filter_by(user_id=user.id).first()
+    if row is None:
+        raise HTTPException(400, "Set up 2FA first")
+    secret = totp.decrypt_secret(row.secret_encrypted)
+    if secret is None or not totp.verify_code(secret, body.code):
+        raise HTTPException(401, "Wrong code")
+    user.totp_enabled = True
+    codes = totp.new_backup_codes()
+    db.query(BackupCode).filter_by(user_id=user.id).delete()
+    for code in codes:
+        db.add(BackupCode(user_id=user.id,
+                          code_hash=totp.hash_backup_code(code)))
+    db.commit()
+    return {"ok": True, "backup_codes": codes}
+
+
+@app.post(f"{V1}/auth/2fa/disable")
+def totp_disable(body: PasswordIn, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Disables 2FA: verifies the password, deletes the secret and all
+    backup codes."""
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Wrong password")
+    db.query(TotpSecret).filter_by(user_id=user.id).delete()
+    db.query(BackupCode).filter_by(user_id=user.id).delete()
+    user.totp_enabled = False
+    db.commit()
+    return {"ok": True}
+
+
+@app.post(f"{V1}/auth/2fa/backup-codes")
+def totp_regenerate_codes(body: PasswordIn, user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Regenerates backup codes (old ones die). Password required."""
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Wrong password")
+    if not user.totp_enabled:
+        raise HTTPException(400, "2FA is not enabled")
+    codes = totp.new_backup_codes()
+    db.query(BackupCode).filter_by(user_id=user.id).delete()
+    for code in codes:
+        db.add(BackupCode(user_id=user.id,
+                          code_hash=totp.hash_backup_code(code)))
+    db.commit()
+    return {"ok": True, "backup_codes": codes}
+
+
+@app.get(f"{V1}/auth/me")
+def me(response: Response, user: User = Depends(get_current_user),
+       db: Session = Depends(get_db)):
+    """Current user. A successful call plants the readable session
+    marker, so a session created before the marker existed still gets
+    one on its next call."""
+    set_session_marker(response)
+    return {"email": user.email, "totp_enabled": user.totp_enabled,
+            "email_verified": user.email_verified}
+
+
+# ---------- projects -------------------------------------------------------
+@app.get(f"{V1}/projects")
+def list_projects(include_archived: bool = False,
+                  user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """Lists the caller's projects (newest first). Archived projects
+    are excluded unless ?include_archived=true."""
+    q = db.query(Project).filter_by(user_id=user.id)
+    if not include_archived:
+        q = q.filter_by(archived=False)
+    rows = q.order_by(Project.created_at.desc(), Project.id.desc()).all()
+    return [_project_out(p) for p in rows]
+
+
+@app.post(f"{V1}/projects", status_code=status.HTTP_201_CREATED)
+def create_project(body: ProjectIn, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Creates a project. `verified` is server-determined and is never
+    accepted from the client (extra fields are rejected by the schema)
+    — a new project always starts unverified until a real probe
+    confirms its URL."""
+    ratelimit.check_endpoint_allowed("projects/create", str(user.id))
+    slug = _unique_slug(db, user.id, _slugify(body.name))
+    project = Project(
+        user_id=user.id, name=body.name, slug=slug,
+        description=body.description, type=body.type,
+        live_url=body.live_url, health_url=body.health_url,
+        repo_url=body.repo_url, host=body.host,
+        check_interval_minutes=body.check_interval_minutes,
+        tier=body.tier, verified=False, verified_note=None,
+        archived=False,
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return _project_out(project)
+
+
+@app.get(f"{V1}/projects/{{project_id}}")
+def get_project(project_id: int, user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    return _project_out(_get_project_or_404(db, user.id, project_id))
+
+
+@app.patch(f"{V1}/projects/{{project_id}}")
+def update_project(project_id: int, body: ProjectPatch,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Updates a project. `verified` / `archived` cannot be set here —
+    archive has its own endpoints; verified is set only by a probe."""
+    ratelimit.check_endpoint_allowed("projects/update", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    data = body.model_dump(exclude_unset=True)
+    if "name" in data and data["name"] != project.name:
+        project.slug = _unique_slug(db, user.id, _slugify(data["name"]))
+    for field, value in data.items():
+        setattr(project, field, value)
+    db.commit()
+    db.refresh(project)
+    return _project_out(project)
+
+
+@app.post(f"{V1}/projects/{{project_id}}/archive")
+def archive_project(project_id: int, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Soft delete: the project is archived, never hard-deleted."""
+    project = _get_project_or_404(db, user.id, project_id)
+    project.archived = True
+    db.commit()
+    return _project_out(project)
+
+
+@app.post(f"{V1}/projects/{{project_id}}/unarchive")
+def unarchive_project(project_id: int, user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    project = _get_project_or_404(db, user.id, project_id)
+    project.archived = False
+    db.commit()
+    return _project_out(project)

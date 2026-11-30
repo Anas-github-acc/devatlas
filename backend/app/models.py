@@ -1,0 +1,281 @@
+"""DevAtlas database models — Batch 1.
+
+Plan §8 (7 tables): users, projects, integrations, checks, incidents,
+deploys, actions. Plus the auth tables (refresh tokens, email
+verification, password reset, TOTP, backup codes).
+
+Rules enforced here:
+- users.email unique.
+- projects.slug unique per user (a user cannot have two projects with
+  the same slug); all project rows carry user_id so ownership checks
+  are one filter away.
+- Every user-owned row is reached through user_id. Foreign keys use
+  ON DELETE CASCADE where the child row is meaningless without the
+  parent.
+- `projects.verified` is server-determined only (set by the seed script
+  or by Batch 2's checker after a real probe). The API never accepts
+  it from a client — a fake status must not be writable through the
+  API.
+"""
+from .localtime import utcnow_naive
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+
+from .db import Base
+
+
+def _now():
+    return utcnow_naive()
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String, unique=True, nullable=False, index=True)
+    # NULL for accounts with no password (reserved for future OAuth).
+    # Password login for them is a plain 401.
+    password_hash = Column(String, nullable=True)
+    # Email verified via a code at signup; TOTP 2FA is optional.
+    email_verified = Column(Boolean, nullable=False, default=False)
+    totp_enabled = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class RefreshToken(Base):
+    """Hashed refresh tokens (SHA-256 of the raw token). Revocation is
+    a row flag — logout revokes the token, logout-all revokes the
+    user's set, reuse revokes the whole family."""
+
+    __tablename__ = "refresh_tokens"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class EmailVerification(Base):
+    """One-time 6-digit signup code. Only the SHA-256 hash is stored;
+    a code expires after EMAIL_CODE_EXPIRE_MINUTES and dies after
+    EMAIL_CODE_MAX_ATTEMPTS wrong guesses. Old rows are deleted when a
+    new code is issued so exactly one live code exists per user."""
+
+    __tablename__ = "email_verifications"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    email = Column(String, nullable=False)
+    code_hash = Column(String, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class PasswordResetToken(Base):
+    """Single-use password-reset token. Only the SHA-256 hash of the
+    32-byte token is stored; a token expires after
+    RESET_TOKEN_EXPIRE_MINUTES and dies once used. Issuing a new token
+    invalidates older rows."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class TotpSecret(Base):
+    """Per-user TOTP secret for authenticator-app 2FA. The secret is
+    stored encrypted with a key derived from SECRET_KEY (see app.totp),
+    never in plaintext. A row exists only while 2FA is being set up or
+    is enabled; disabling 2FA deletes it."""
+
+    __tablename__ = "totp_secrets"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, unique=True, index=True)
+    secret_encrypted = Column(String, nullable=False)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class BackupCode(Base):
+    """Single-use 2FA backup codes (SHA-256 hashed). Shown to the user
+    once when 2FA is enabled or regenerated; a used code is marked and
+    can never be reused."""
+
+    __tablename__ = "backup_codes"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    code_hash = Column(String, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Plan §8 — the 7 product tables.
+# ---------------------------------------------------------------------------
+
+# Project types (validated in Pydantic; kept as plain strings in the DB).
+PROJECT_TYPES = ("website", "api", "desktop", "local", "service",
+                 "automation", "other")
+PROJECT_TIERS = ("free", "paid", "trial")
+
+
+class Project(Base):
+    """One registered project/service. `verified` means the live URL was
+    confirmed real by a human or by a Batch 2 probe — never settable
+    through the API."""
+
+    __tablename__ = "projects"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    name = Column(String, nullable=False)
+    slug = Column(String, nullable=False)
+    description = Column(Text, nullable=False, default="")
+    # website | api | desktop | local | service
+    type = Column(String, nullable=False, default="website")
+    live_url = Column(String, nullable=True)
+    health_url = Column(String, nullable=True)
+    repo_url = Column(String, nullable=True)
+    host = Column(String, nullable=True)
+    check_interval_minutes = Column(Integer, nullable=False, default=5)
+    # free | paid
+    tier = Column(String, nullable=False, default="free")
+    # True only when the live URL was confirmed real (seed script or
+    # Batch 2 probe). False renders the honest "Unverified" tag.
+    verified = Column(Boolean, nullable=False, default=False)
+    verified_note = Column(Text, nullable=True)
+    archived = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=_now, nullable=False)
+    updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "slug"),
+        Index("ix_projects_user_archived", "user_id", "archived"),
+    )
+
+
+class Integration(Base):
+    """Per-project connection to Vercel / Render / GitHub / Neon.
+    The API key is stored ENCRYPTED (see app.crypto); only the last 4
+    characters live in plaintext. Batch 1 creates the table; the
+    connections themselves are wired in Batch 5."""
+
+    __tablename__ = "integrations"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    # vercel | render | github | generic | neon
+    provider = Column(String, nullable=False)
+    key_encrypted = Column(Text, nullable=True)
+    key_last4 = Column(String, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+    updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "provider"),
+    )
+
+
+class Check(Base):
+    """One health-check result (Batch 2 writes these; Batch 1 only
+    creates the table). result: up | slow | down | cold-start |
+    not_checked."""
+
+    __tablename__ = "checks"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    status_code = Column(Integer, nullable=True)
+    response_ms = Column(Integer, nullable=True)
+    result = Column(String, nullable=False, default="not_checked")
+    checked_at = Column(DateTime, default=_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_checks_project_checked", "project_id", "checked_at"),
+    )
+
+
+class Incident(Base):
+    """A down period: opened after 2 consecutive failed checks
+    (Batch 2), auto-closed on recovery with a duration."""
+
+    __tablename__ = "incidents"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    started_at = Column(DateTime, nullable=False)
+    ended_at = Column(DateTime, nullable=True)
+    duration_s = Column(Integer, nullable=True)
+    summary = Column(Text, nullable=True)
+
+    __table_args__ = (
+        Index("ix_incidents_project_started", "project_id", "started_at"),
+    )
+
+
+class Deploy(Base):
+    """A deploy record synced from a host (Batch 5)."""
+
+    __tablename__ = "deploys"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    provider = Column(String, nullable=False)
+    status = Column(String, nullable=False)  # building | live | failed
+    commit_sha = Column(String, nullable=True)
+    commit_message = Column(String, nullable=True)
+    deployed_at = Column(DateTime, nullable=True)
+    duration_s = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_deploys_project_created", "project_id", "created_at"),
+    )
+
+
+class Action(Base):
+    """Audit log for control actions (v1.5: redeploy / restart /
+    rollback). The table exists from Batch 1; it is written from
+    Batch 1.5 onward."""
+
+    __tablename__ = "actions"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    action = Column(String, nullable=False)  # redeploy | restart | rollback
+    status = Column(String, nullable=False)  # started | ok | failed
+    result = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)

@@ -1,0 +1,248 @@
+/*
+ * DevAtlas API client.
+ *
+ * Auth is cookie-based (HttpOnly dv_* cookies) + CSRF double-submit:
+ * - GET /api/v1/auth/csrf first (or reuse the cached token),
+ * - every mutation sends X-CSRF-Token equal to the dv_csrf cookie.
+ * fetch sends the cookies (credentials: "include") and the browser
+ * sends the Origin header automatically.
+ *
+ * In dev, VITE_API_URL is unset and requests go to the same origin,
+ * where Vite proxies /api to the FastAPI backend on :8000. In
+ * production VITE_API_URL points at the Render backend.
+ */
+const API_BASE = import.meta.env.VITE_API_URL ?? "";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let csrfToken: string | null = null;
+
+async function getCsrfToken(): Promise<string> {
+  if (csrfToken) return csrfToken;
+  const res = await fetch(`${API_BASE}/api/v1/auth/csrf`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new ApiError(res.status, "Could not reach the server");
+  const data = await res.json();
+  csrfToken = data.csrf_token as string;
+  return csrfToken;
+}
+
+export interface ApiOptions {
+  method?: string;
+  body?: unknown;
+}
+
+export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  const method = opts.method ?? "GET";
+  const doFetch = async (): Promise<Response> => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (method !== "GET") {
+      headers["X-CSRF-Token"] = await getCsrfToken();
+    }
+    return fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      credentials: "include",
+    });
+  };
+
+  let res = await doFetch();
+  if (res.status === 403 && method !== "GET") {
+    // The CSRF cookie may have rotated (e.g. a fresh login in another
+    // tab). Fetch a fresh token once and retry.
+    const data = await res.json().catch(() => null);
+    if (data && data.detail === "csrf_check_failed") {
+      csrfToken = null;
+      res = await doFetch();
+    }
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const detail =
+      data && typeof data.detail === "string"
+        ? data.detail
+        : `Request failed (${res.status})`;
+    throw new ApiError(res.status, detail);
+  }
+  if (res.status === 204) return undefined as T;
+  const data = (await res.json()) as T;
+  // Login / verify-email rotate the CSRF token and return the new one
+  // in the body. Learn it, or the next mutation would send the stale
+  // cached token against the new cookie and get a 403.
+  if (
+    data &&
+    typeof data === "object" &&
+    "csrf_token" in data &&
+    typeof (data as { csrf_token: unknown }).csrf_token === "string" &&
+    (data as { csrf_token: string }).csrf_token
+  ) {
+    csrfToken = (data as { csrf_token: string }).csrf_token;
+  }
+  return data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface User {
+  email: string;
+  totp_enabled: boolean;
+  email_verified: boolean;
+}
+
+export interface AuthOut {
+  email: string;
+  csrf_token: string | null;
+}
+
+export interface LoginResult {
+  email?: string;
+  csrf_token?: string | null;
+  totp_required?: boolean;
+  pre_token?: string;
+}
+
+export type ProjectType =
+  | "website"
+  | "api"
+  | "desktop"
+  | "local"
+  | "service"
+  | "automation"
+  | "other";
+export type ProjectTier = "free" | "paid" | "trial";
+
+export interface Project {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  type: ProjectType;
+  live_url: string | null;
+  health_url: string | null;
+  repo_url: string | null;
+  host: string | null;
+  check_interval_minutes: number;
+  tier: ProjectTier;
+  verified: boolean;
+  verified_note: string | null;
+  archived: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ProjectInput {
+  name: string;
+  description?: string;
+  type?: ProjectType;
+  live_url?: string | null;
+  health_url?: string | null;
+  repo_url?: string | null;
+  host?: string | null;
+  check_interval_minutes?: number;
+  tier?: ProjectTier;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth endpoints                                                      */
+/* ------------------------------------------------------------------ */
+
+export const authApi = {
+  me: () => api<User>("/api/v1/auth/me"),
+  login: (email: string, password: string) =>
+    api<LoginResult>("/api/v1/auth/login", {
+      method: "POST",
+      body: { email, password },
+    }),
+  verifyTotp: (pre_token: string, code: string) =>
+    api<AuthOut>("/api/v1/auth/2fa/verify", {
+      method: "POST",
+      body: { pre_token, code },
+    }),
+  register: (email: string, password: string) =>
+    api<{ email: string; verification_required: boolean; message: string }>(
+      "/api/v1/auth/register",
+      { method: "POST", body: { email, password } },
+    ),
+  verifyEmail: (email: string, code: string) =>
+    api<AuthOut>("/api/v1/auth/verify-email", {
+      method: "POST",
+      body: { email, code },
+    }),
+  resendCode: (email: string) =>
+    api<{ ok: boolean; message: string }>("/api/v1/auth/resend-code", {
+      method: "POST",
+      body: { email },
+    }),
+  forgotPassword: (email: string) =>
+    api<{ ok: boolean; message: string }>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: { email },
+    }),
+  resetPassword: (token: string, new_password: string) =>
+    api<{ ok: boolean; message: string }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: { token, new_password },
+    }),
+  changePassword: (current_password: string, new_password: string) =>
+    api<{ ok: boolean; message: string }>("/api/v1/auth/change-password", {
+      method: "POST",
+      body: { current_password, new_password },
+    }),
+  logout: () => api<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }),
+  logoutAll: () =>
+    api<{ ok: boolean }>("/api/v1/auth/logout-all", { method: "POST" }),
+  totpStatus: () =>
+    api<{ totp_enabled: boolean }>("/api/v1/auth/2fa/status"),
+  totpSetup: (password: string) =>
+    api<{ provisioning_uri: string; secret: string }>(
+      "/api/v1/auth/2fa/setup",
+      { method: "POST", body: { password } },
+    ),
+  totpEnable: (code: string) =>
+    api<{ ok: boolean; backup_codes: string[] }>("/api/v1/auth/2fa/enable", {
+      method: "POST",
+      body: { code },
+    }),
+  totpDisable: (password: string) =>
+    api<{ ok: boolean }>("/api/v1/auth/2fa/disable", {
+      method: "POST",
+      body: { password },
+    }),
+  totpRegenerateCodes: (password: string) =>
+    api<{ ok: boolean; backup_codes: string[] }>(
+      "/api/v1/auth/2fa/backup-codes",
+      { method: "POST", body: { password } },
+    ),
+};
+
+/* ------------------------------------------------------------------ */
+/* Project endpoints                                                   */
+/* ------------------------------------------------------------------ */
+
+export const projectsApi = {
+  list: (includeArchived = false) =>
+    api<Project[]>(
+      `/api/v1/projects${includeArchived ? "?include_archived=true" : ""}`,
+    ),
+  get: (id: number) => api<Project>(`/api/v1/projects/${id}`),
+  create: (input: ProjectInput) =>
+    api<Project>("/api/v1/projects", { method: "POST", body: input }),
+  update: (id: number, input: Partial<ProjectInput>) =>
+    api<Project>(`/api/v1/projects/${id}`, { method: "PATCH", body: input }),
+  archive: (id: number) =>
+    api<Project>(`/api/v1/projects/${id}/archive`, { method: "POST" }),
+  unarchive: (id: number) =>
+    api<Project>(`/api/v1/projects/${id}/unarchive`, { method: "POST" }),
+};

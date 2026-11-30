@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/*
+ * DevAtlas theme — navy #0F172A, sky blue #38BDF8, white #F8FAFC.
+ * Solid colours only: no gradients, no glass blur, no AI-slop
+ * aesthetics. Normal Inter/system typography throughout.
+ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, sans-serif;
+  --color-navy: #0f172a;
+  --color-panel: #16233b;
+  --color-panel-2: #1b2a44;
+  --color-line: #26374f;
+  --color-accent: #38bdf8;
+  --color-ink: #f8fafc;
+  --color-muted: #94a3b8;
+}
+
+body {
+  background-color: #0f172a;
+  color: #f8fafc;
+  font-family: var(--font-sans);
+}
+
+/* ---- Motion foundation (Batch 1) ----
+ * GPU-cheap motion only: transform + opacity. No layout-affecting
+ * animation, no three.js / WebGL (Rung's hero proved the cost).
+ * Batch 3 (Overview UI) builds the full FleetFlow-style motion on
+ * this foundation: staggered cards, count-up numbers, blur/scale
+ * modals, CSS 3D tilt.
+ */
+.perspective-1000 {
+  perspective: 1000px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+/* Subtle CSS 3D tilt for cards: perspective + a small rotate on
+ * hover. transform-only, so it stays on the compositor. */
+.card-tilt {
+  transition: transform 0.25s ease;
+  transform-style: preserve-3d;
+}
+.card-tilt:hover {
+  transform: perspective(900px) rotateX(1.5deg) rotateY(-1.5deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-tilt {
+    transition: none;
+  }
+  .card-tilt:hover {
+    transform: none;
+  }
+}
