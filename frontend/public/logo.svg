@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect x="4" y="4" width="504" height="504" rx="108" fill="#0F172A" stroke="#1E293B" stroke-width="8"/>
-  <circle cx="256" cy="256" r="170" fill="none" stroke="#38BDF8" stroke-width="18"/>
+  <circle cx="256" cy="256" r="170" fill="none" stroke="#2DD4BF" stroke-width="18"/>
   <polygon points="256,116 286,226 396,256 286,286 256,396 226,286 116,256 226,226" fill="#F8FAFC"/>
-  <circle cx="256" cy="256" r="16" fill="#38BDF8"/>
-  <circle cx="376" cy="136" r="16" fill="#38BDF8"/>
-  <circle cx="376" cy="376" r="16" fill="#38BDF8"/>
-  <circle cx="136" cy="376" r="16" fill="#38BDF8"/>
-  <circle cx="136" cy="136" r="16" fill="#38BDF8"/>
+  <circle cx="256" cy="256" r="16" fill="#2DD4BF"/>
+  <circle cx="376" cy="136" r="16" fill="#2DD4BF"/>
+  <circle cx="376" cy="376" r="16" fill="#2DD4BF"/>
+  <circle cx="136" cy="376" r="16" fill="#2DD4BF"/>
+  <circle cx="136" cy="136" r="16" fill="#2DD4BF"/>
 </svg>

@@ -15,7 +15,7 @@ import ActivityFeed from "../components/ActivityFeed.tsx";
 import CountUp from "../components/CountUp.tsx";
 import ResponseBarChart from "../components/ResponseBarChart.tsx";
 import StatusDonut from "../components/StatusDonut.tsx";
-import { ErrorBox, buttonPrimary } from "../components/ui.tsx";
+import { ErrorBox, buttonPrimary, buttonSecondary } from "../components/ui.tsx";
 
 /* Stagger container — cards fan in on a curved arc (FleetFlow reel
  * style: the arc comes from each card's rotateY in cardVariants) and
@@ -39,6 +39,22 @@ function headline(summary: OverviewData["summary"]): string {
   }
   return "All systems live";
 }
+
+/* Code XR V14 reel: the dashboard greets its owner. Time-aware,
+ * client-local; the date is real (never a placeholder). */
+function greeting(now = new Date()): string {
+  const h = now.getHours();
+  if (h < 5) return "Working late";
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+const dateLine = new Intl.DateTimeFormat("en-GB", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+}).format(new Date());
 
 export default function Overview() {
   const reduce = useReducedMotion();
@@ -105,6 +121,15 @@ export default function Overview() {
     [sorted],
   );
 
+  /* Worst outage, for the Down tile's context line — real poller data
+   * (consecutive failures), never invented. */
+  const worstDown = useMemo(() => {
+    if (downList.length === 0) return null;
+    return [...downList].sort(
+      (a, b) => b.consecutive_failures - a.consecutive_failures,
+    )[0];
+  }, [downList]);
+
   const newestCheck = useMemo(() => {
     if (!data) return null;
     let newest: string | null = null;
@@ -143,10 +168,14 @@ export default function Overview() {
       >
         <div className="mb-6 flex flex-wrap items-end gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-ink">
+            {/* Eyebrow: greeting + real date, mono micro-label. */}
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+              {greeting()}, Khalid · {dateLine}
+            </p>
+            <h1 className="mt-1 text-[28px] font-semibold leading-tight tracking-[-0.02em] text-ink">
               Overview
             </h1>
-            <p className="text-sm text-muted">
+            <p className="mt-1 text-sm text-body">
               {loading
                 ? "Loading…"
                 : summary
@@ -155,15 +184,17 @@ export default function Overview() {
             </p>
           </div>
           <div className="ml-auto flex items-center gap-3">
-            <span className="text-xs text-muted">
+            <span className="font-mono text-xs text-muted">
               Updated{" "}
               {newestCheck ? formatRelative(newestCheck) : "never"}
             </span>
+            {/* ONE primary action per view (Add project). Refresh is
+                secondary — round 2 had two solid teal buttons. */}
             <button
               type="button"
               onClick={() => void load(true)}
               disabled={loading || refreshing}
-              className={buttonPrimary}
+              className={buttonSecondary}
             >
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
@@ -175,30 +206,61 @@ export default function Overview() {
 
         {summary ? (
           <div className="mb-6">
+            {/* KPI band — round 3: numbers 32px tabular (the old 24px
+                was the same size as the page title, so nothing stood
+                out), labels as uppercase micro-labels, and a context
+                line under each number — comparison is comprehension,
+                and every context line is real payload data. */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="glass rounded-xl p-4">
-                <p className="text-2xl font-semibold text-emerald-400">
+                <p className="tnum text-[32px] font-semibold leading-none text-emerald-400">
                   <CountUp value={summary.live} />
                 </p>
-                <p className="text-xs text-muted">Live</p>
+                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  Live
+                </p>
+                <p className="mt-1 text-xs text-body">
+                  of {summary.total} project{summary.total === 1 ? "" : "s"}
+                </p>
               </div>
               <div className="glass rounded-xl p-4">
-                <p className="text-2xl font-semibold text-amber-400">
+                <p className="tnum text-[32px] font-semibold leading-none text-amber-400">
                   <CountUp value={summary.warning} />
                 </p>
-                <p className="text-xs text-muted">Slow / cold start</p>
+                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  Slow / cold start
+                </p>
+                <p className="mt-1 text-xs text-body">
+                  {summary.warning === 0
+                    ? "none right now"
+                    : `${summary.warning} right now`}
+                </p>
               </div>
               <div className="glass rounded-xl p-4">
-                <p className="text-2xl font-semibold text-red-400">
+                <p className="tnum text-[32px] font-semibold leading-none text-red-400">
                   <CountUp value={summary.down} />
                 </p>
-                <p className="text-xs text-muted">Down</p>
+                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  Down
+                </p>
+                <p className="mt-1 truncate text-xs text-body">
+                  {worstDown
+                    ? `worst: ${worstDown.project.name} · ${worstDown.consecutive_failures} failed`
+                    : "none right now"}
+                </p>
               </div>
               <div className="glass rounded-xl p-4">
-                <p className="text-2xl font-semibold text-slate-400">
+                <p className="tnum text-[32px] font-semibold leading-none text-slate-400">
                   <CountUp value={summary.unverified} />
                 </p>
-                <p className="text-xs text-muted">Unverified</p>
+                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  Unverified
+                </p>
+                <p className="mt-1 text-xs text-body">
+                  {summary.unverified === 0
+                    ? "all verified"
+                    : "never checked"}
+                </p>
               </div>
             </div>
             {/* Atlas health bar — the same real summary counts as a
@@ -230,7 +292,7 @@ export default function Overview() {
             aria-label="Needs attention"
             className="glass-down mb-6 rounded-xl p-5"
           >
-            <h2 className="text-base font-semibold text-red-300">
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-red-300">
               {downList.length} down — needs attention
             </h2>
             <ul className="mt-3 space-y-2">
@@ -284,8 +346,30 @@ export default function Overview() {
 
       <ErrorBox message={error} />
 
-      {loading ? (
-        <p className="text-sm text-muted">Loading projects…</p>
+      {loading && !data ? (
+        /* Skeleton loading (round 3) — the old plain "Loading
+           projects…" text told the user nothing about what was
+           coming. Skeleton blocks in the page's own shape; a spinner
+           would be worse. */
+        <div aria-label="Loading projects" aria-busy="true">
+          <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-[104px] animate-pulse rounded-xl bg-surface"
+              />
+            ))}
+          </div>
+          <div className="mb-6 h-[280px] animate-pulse rounded-xl bg-surface" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-[220px] animate-pulse rounded-xl bg-surface"
+              />
+            ))}
+          </div>
+        </div>
       ) : !data || data.projects.length === 0 ? (
         <div className="glass rounded-xl p-8 text-center">
           <p className="text-base font-medium text-ink">No projects yet</p>

@@ -113,7 +113,7 @@ export default function ProjectCard({
           <Link
             to={`/projects/${project.id}`}
             onClick={(e) => e.stopPropagation()}
-            className="text-base font-semibold text-ink hover:text-accent"
+            className="text-[15px] font-semibold tracking-[-0.01em] text-ink hover:text-accent-bright"
           >
             {project.name}
           </Link>
@@ -128,27 +128,33 @@ export default function ProjectCard({
           </div>
         </div>
         {project.description ? (
-          <p className="line-clamp-2 text-sm text-muted">
+          <p className="line-clamp-2 text-sm leading-relaxed text-body">
             {project.description}
           </p>
         ) : null}
         <Sparkline checks={history ?? []} tone={sparkTone(live.key)} />
-        <dl className="mt-auto grid grid-cols-3 gap-x-2 gap-y-1 text-sm">
+        <dl className="mt-auto grid grid-cols-3 gap-x-2 gap-y-1">
           <div>
-            <dt className="text-xs text-muted">Response</dt>
-            <dd className="font-medium text-ink">
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+              Response
+            </dt>
+            <dd className="mt-0.5 font-mono text-[13px] font-medium text-ink">
               {formatResponseMs(latest?.response_ms ?? null)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted">Uptime 24h</dt>
-            <dd className="font-medium text-ink">
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+              Uptime 24h
+            </dt>
+            <dd className="mt-0.5 font-mono text-[13px] font-medium text-ink">
               {formatUptime(status.uptime_24h.uptime_pct)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted">Last checked</dt>
-            <dd className="font-medium text-ink">
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+              Last checked
+            </dt>
+            <dd className="mt-0.5 font-mono text-[13px] font-medium text-ink">
               {formatRelative(latest?.checked_at ?? null)}
             </dd>
           </div>
@@ -172,7 +178,7 @@ export default function ProjectCard({
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="text-accent hover:underline"
+              className="text-accent-bright hover:underline"
             >
               Open site
             </a>
@@ -183,7 +189,7 @@ export default function ProjectCard({
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="text-accent hover:underline"
+              className="text-accent-bright hover:underline"
             >
               Repo
             </a>

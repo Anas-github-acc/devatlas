@@ -22,7 +22,9 @@ export default function StatusDonut({ summary }: { summary: OverviewSummary }) {
   if (total <= 0) {
     return (
       <div>
-        <h3 className="text-base font-semibold text-ink">Status mix</h3>
+        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          Status mix
+        </h3>
         <p className="mt-0.5 text-xs text-muted">
           Share of projects by live status
         </p>
@@ -48,7 +50,9 @@ export default function StatusDonut({ summary }: { summary: OverviewSummary }) {
 
   return (
     <div>
-      <h3 className="text-base font-semibold text-ink">Status mix</h3>
+      <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+        Status mix
+      </h3>
       <p className="mt-0.5 text-xs text-muted">
         Share of projects by live status — real counts
       </p>
@@ -83,9 +87,9 @@ export default function StatusDonut({ summary }: { summary: OverviewSummary }) {
           ))}
           <text
             x="90"
-            y="86"
+            y="88"
             textAnchor="middle"
-            className="fill-white text-2xl font-semibold"
+            className="fill-white font-mono text-[28px] font-semibold"
           >
             {total}
           </text>
@@ -104,8 +108,10 @@ export default function StatusDonut({ summary }: { summary: OverviewSummary }) {
                   style={{ backgroundColor: s.color }}
                 />
                 <span className="text-ink">{s.label}</span>
-                <span className="ml-auto font-medium text-ink">{count}</span>
-                <span className="w-10 text-right text-xs text-muted">
+                <span className="ml-auto font-mono text-[13px] font-medium text-ink">
+                  {count}
+                </span>
+                <span className="w-10 text-right font-mono text-xs text-muted">
                   {pct}%
                 </span>
               </li>

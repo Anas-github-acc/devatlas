@@ -8,7 +8,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth.tsx";
 
 function sidebarNavClass({ isActive }: { isActive: boolean }) {
-  return `flex items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm ${
+  return `flex items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm ${
     isActive
       ? "border-accent bg-teal-400/10 font-medium text-teal-300"
       : "border-transparent text-muted hover:bg-panel-2 hover:text-ink"
@@ -71,8 +71,11 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-navy text-ink lg:pl-64">
       {/* Desktop left sidebar — the advanced-dashboard shell Khalid
-          asked for ("left side bar koi"). Hidden below lg. */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-panel/70 backdrop-blur lg:flex">
+          asked for ("left side bar koi"). Hidden below lg. Round 3:
+          the sidebar is one step DARKER than the canvas (Linear
+          pattern) so the shell anchors the page instead of floating
+          in the same navy as everything else. */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-sidebar lg:flex">
         <Link to="/" className="flex items-center gap-2 px-5 pt-5 pb-4">
           <img src="/logo.svg" alt="DevAtlas logo" className="h-9 w-9" />
           <span className="text-lg font-semibold tracking-tight text-ink">
@@ -98,13 +101,16 @@ export default function Layout() {
           </NavLink>
         </nav>
         <div className="mt-auto border-t border-line px-5 py-4">
-          <p className="truncate text-xs text-muted" title={user?.email}>
+          <p
+            className="truncate font-mono text-[11px] text-muted"
+            title={user?.email}
+          >
             {user?.email}
           </p>
           <button
             type="button"
             onClick={handleLogout}
-            className="mt-3 w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-ink hover:bg-panel-2"
+            className="mt-3 w-full rounded-md border border-line bg-transparent px-3 py-1.5 text-sm text-ink hover:bg-white/[0.05]"
           >
             Sign out
           </button>
@@ -136,7 +142,7 @@ export default function Layout() {
             <button
               type="button"
               onClick={handleLogout}
-              className="whitespace-nowrap rounded-md border border-line bg-panel px-3 py-1.5 text-sm text-ink hover:bg-panel-2"
+              className="whitespace-nowrap rounded-md border border-line bg-transparent px-3 py-1.5 text-sm text-ink hover:bg-white/[0.05]"
             >
               Sign out
             </button>

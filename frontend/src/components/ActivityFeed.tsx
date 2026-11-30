@@ -35,7 +35,9 @@ export default function ActivityFeed({ items }: { items: ProjectStatus[] }) {
 
   return (
     <section aria-label="Recent activity" className="glass rounded-xl p-5">
-      <h2 className="text-base font-semibold text-ink">Recent activity</h2>
+      <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+        Recent activity
+      </h2>
       <p className="mt-0.5 text-xs text-muted">
         Latest checks across your atlas
       </p>
@@ -65,7 +67,9 @@ export default function ActivityFeed({ items }: { items: ProjectStatus[] }) {
                   <p className="truncate text-sm font-medium text-ink">
                     {ps.project.name}
                   </p>
-                  <p className="text-xs text-muted">
+                  {/* Data line in mono — status, response and time are
+                      measurements, not prose. */}
+                  <p className="font-mono text-xs text-muted">
                     {meta.label} · {formatResponseMs(latest.response_ms)} ·{" "}
                     {formatRelative(latest.checked_at)}
                   </p>

@@ -48,7 +48,7 @@ export default function Sparkline({
   const area = `0,${H} ${points.join(" ")} ${W},${H}`;
   return (
     <div>
-      <p className="mb-1 text-xs text-muted">
+      <p className="mb-1 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
         Response — last {values.length} checks
       </p>
       <svg

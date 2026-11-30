@@ -1,15 +1,18 @@
 /* Shared form primitives — one look for every page. Solid colours,
- * normal type, no decoration. */
+ * normal type, no decoration. Round 3: ONE primary action per view —
+ * the primary button is the deepened teal fill (bright #2DD4BF read
+ * neon as a fill); the secondary is a ghost, not a second filled
+ * button. Both carry a visible focus ring. */
 import type { ReactNode } from "react";
 
 export const inputClass =
-  "w-full rounded-md border border-line bg-navy px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none";
+  "w-full rounded-md border border-line bg-navy px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent-bright focus:outline-none";
 
 export const buttonPrimary =
-  "rounded-md bg-accent px-4 py-2 text-sm font-medium text-navy hover:opacity-90 disabled:opacity-50";
+  "rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-ink hover:bg-accent-bright focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-bright disabled:opacity-50";
 
 export const buttonSecondary =
-  "rounded-md border border-line bg-panel px-4 py-2 text-sm text-ink hover:bg-panel-2 disabled:opacity-50";
+  "rounded-md border border-line bg-white/[0.03] px-4 py-2 text-sm font-medium text-ink hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-bright disabled:opacity-50";
 
 export function Field({
   label,

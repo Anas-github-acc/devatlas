@@ -1,11 +1,14 @@
-/* Response-time bar chart (redesign round 2) — hand-rolled SVG, no
- * chart library. One bar per project from the REAL latest check
+/* Response-time bar chart (redesign round 2, system round 3) — hand-rolled
+ * SVG, no chart library. One bar per project from the REAL latest check
  * (Batch 2 poller data in the overview payload), fastest first.
  * A project whose latest check never measured a response — down, or
  * never checked — is drawn as a dashed "No data" row, never an
  * invented value. Linear scale, labelled max, so a cold-start spike
  * (e.g. SaveClip waking in ~18 s) reads honestly against the rest.
- */
+ * Round 3: bars are SEMANTIC (live = emerald, not brand teal — the
+ * round-2 audit found brand and live blurred together), a faint track
+ * sits behind every bar so the scale reads at a glance, and values /
+ * axis labels are mono (data type, not prose type). */
 import type { ProjectStatus } from "../lib/client.ts";
 import { displayStatus, formatResponseMs } from "../lib/status.ts";
 
@@ -16,7 +19,7 @@ const VALUE_W = 64;
 const PAD_TOP = 6;
 const PAD_BOTTOM = 22;
 const BAR_COLOR: Record<string, string> = {
-  live: "#2dd4bf",
+  live: "#34d399",
   warning: "#fbbf24",
   down: "#f87171",
   unverified: "#94a3b8",
@@ -57,7 +60,9 @@ export default function ResponseBarChart({
   if (rows.length === 0) {
     return (
       <div>
-        <h3 className="text-base font-semibold text-ink">Response time</h3>
+        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          Response time
+        </h3>
         <p className="mt-0.5 text-xs text-muted">
           Latest check per project — fastest first
         </p>
@@ -70,7 +75,9 @@ export default function ResponseBarChart({
 
   return (
     <div>
-      <h3 className="text-base font-semibold text-ink">Response time</h3>
+      <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+        Response time
+      </h3>
       <p className="mt-0.5 text-xs text-muted">
         Latest check per project — fastest first, real values only
       </p>
@@ -102,6 +109,17 @@ export default function ResponseBarChart({
               >
                 {truncate(row.ps.project.name)}
               </text>
+              {/* Faint track behind every row — the scale reads at a
+                  glance instead of floating bars on empty space. */}
+              <rect
+                x={LABEL_W}
+                y={y}
+                width={barAreaW}
+                height={BAR_H}
+                rx={3}
+                fill="#ffffff"
+                fillOpacity={0.04}
+              />
               {row.ms !== null ? (
                 <rect
                   x={LABEL_W}
@@ -128,7 +146,7 @@ export default function ResponseBarChart({
               <text
                 x={LABEL_W + barAreaW + 8}
                 y={y + BAR_H / 2 + 4}
-                className="fill-slate-300 text-xs"
+                className="fill-slate-300 font-mono text-xs"
               >
                 {row.ms !== null ? formatResponseMs(row.ms) : "No data"}
               </text>
@@ -136,7 +154,7 @@ export default function ResponseBarChart({
           );
         })}
         {/* Axis: 0 at the bar start, max at the bar end. */}
-        <text x={LABEL_W} y={H - 6} className="fill-slate-500 text-xs">
+        <text x={LABEL_W} y={H - 6} className="fill-slate-500 font-mono text-xs">
           0
         </text>
         {max > 0 ? (
@@ -144,7 +162,7 @@ export default function ResponseBarChart({
             x={LABEL_W + barAreaW}
             y={H - 6}
             textAnchor="end"
-            className="fill-slate-500 text-xs"
+            className="fill-slate-500 font-mono text-xs"
           >
             {formatResponseMs(max)}
           </text>
