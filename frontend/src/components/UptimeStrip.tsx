@@ -3,13 +3,13 @@
  * amber / red, grey for days with no checks at all. Real check rows
  * only — a short history shows an honest partial strip, never fake
  * days. "Up" counts up + slow + cold-start (the service answered);
- * "down" is failed checks. */
+ * "down" is failed checks. Round 5: colours are the audit tokens. */
 import type { UptimeDay } from "../lib/client.ts";
 
 const COLORS: Record<UptimeDay["status"], string> = {
-  up: "#34d399",
-  partial: "#fbbf24",
-  down: "#f87171",
+  up: "var(--color-ok)",
+  partial: "var(--color-warn)",
+  down: "var(--color-down)",
   none: "rgba(255,255,255,0.10)",
 };
 

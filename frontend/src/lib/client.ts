@@ -138,6 +138,9 @@ export interface Project {
   verified: boolean;
   verified_note: string | null;
   archived: boolean;
+  // Round 5: runs only on the owner's laptop — never polled, never
+  // "down". Server-determined, like `verified`.
+  local_only: boolean;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -198,6 +201,10 @@ export interface OverviewSummary {
   warning: number;
   down: number;
   unverified: number;
+  // Round 5: "unverified" now means only "has a URL, never checked".
+  // No URL at all -> no_live_url; laptop-only -> local_only.
+  no_live_url: number;
+  local_only: number;
 }
 
 export interface UptimeDay {
@@ -214,6 +221,9 @@ export interface UptimeDay {
 export interface OverviewData {
   projects: ProjectStatus[];
   summary: OverviewSummary;
+  // Round 5: the poller's slow threshold (ms), so the UI can show
+  // the definition ("Slow > 2 s") instead of hiding it.
+  slow_threshold_ms: number;
 }
 
 /* ------------------------------------------------------------------ */

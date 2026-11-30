@@ -46,8 +46,12 @@ from .models import Check, Project
 # the cold-start detector. Retry gets 60 s, enough for the wake.
 FIRST_TIMEOUT_S = 15.0
 RETRY_TIMEOUT_S = 60.0
-# A response slower than this is "slow", not "up".
-SLOW_MS = 5000
+# A response slower than this is "slow", not "up". Round 5: was
+# 5000 ms, so DOVIRA answering in ~4.1 s still read as "up" while
+# the dashboard's Slow tile read 0 — the threshold was invisible
+# and wrong for a monitoring tool. 2 s now, and the Overview shows
+# the threshold ("Slow > 2 s") next to the chart.
+SLOW_MS = 2000
 # Background loop tick. Due-ness is per-project (interval), so the
 # tick only needs to be shorter than the shortest interval (2 min).
 TICK_S = 30
@@ -61,7 +65,11 @@ RESULTS_UP = ("up", "slow", "cold-start")
 
 def check_url_for(project: Project) -> str | None:
     """The URL the poller probes: health endpoint first, else the
-    live URL. None when the project has no URL at all."""
+    live URL. None when the project has no URL at all — or when it
+    runs local-only (round 5): a local project is never polled, so
+    its check URL is None everywhere downstream too."""
+    if project.local_only:
+        return None
     return project.health_url or project.live_url
 
 
@@ -146,7 +154,11 @@ def write_check(db, project: Project, outcome: dict) -> Check:
 async def check_project(db, project: Project,
                         client: httpx.AsyncClient) -> Check | None:
     """Probes one project and records the result. Returns None when
-    the project has no URL (nothing to probe, nothing recorded)."""
+    the project has no URL — or is local-only (round 5): nothing to
+    probe, nothing recorded, so a stopped local process never
+    becomes a failed check."""
+    if project.local_only:
+        return None
     url = check_url_for(project)
     if url is None:
         return None
@@ -155,8 +167,9 @@ async def check_project(db, project: Project,
 
 
 def due_projects(db, now=None) -> list:
-    """Non-archived projects with a URL whose last check is older
-    than their interval — or never checked. Ordered by id (stable)."""
+    """Non-archived, non-local-only projects with a URL whose last
+    check is older than their interval — or never checked. Ordered
+    by id (stable). Local-only projects are never due (round 5)."""
     from sqlalchemy import func
 
     now = now or utcnow_naive()
@@ -166,6 +179,7 @@ def due_projects(db, now=None) -> list:
     rows = (db.query(Project, last.c.last)
             .outerjoin(last, last.c.project_id == Project.id)
             .filter(Project.archived.is_(False))
+            .filter(Project.local_only.is_(False))
             .filter((Project.health_url.isnot(None))
                     | (Project.live_url.isnot(None)))
             .order_by(Project.id)

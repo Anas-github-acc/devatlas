@@ -53,7 +53,7 @@ export default function ProjectDetail() {
     return (
       <div>
         <ErrorBox message={error ?? "Project not found"} />
-        <Link to="/" className="mt-4 inline-block text-sm text-accent hover:underline">
+        <Link to="/" className="mt-4 inline-block text-sm text-accent-text hover:underline">
           Back to overview
         </Link>
       </div>
@@ -91,7 +91,7 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-line bg-panel px-6">
+      <div className="rounded-lg border border-line bg-raised px-6">
         <dl>
           <Row label="Type">{project.type}</Row>
           <Row label="Host">{project.host ?? "—"}</Row>
@@ -105,7 +105,7 @@ export default function ProjectDetail() {
                 href={project.live_url}
                 target="_blank"
                 rel="noreferrer"
-                className="text-accent hover:underline"
+                className="text-accent-text hover:underline"
               >
                 {project.live_url}
               </a>
@@ -119,7 +119,7 @@ export default function ProjectDetail() {
                 href={project.health_url}
                 target="_blank"
                 rel="noreferrer"
-                className="text-accent hover:underline"
+                className="text-accent-text hover:underline"
               >
                 {project.health_url}
               </a>
@@ -133,7 +133,7 @@ export default function ProjectDetail() {
                 href={project.repo_url}
                 target="_blank"
                 rel="noreferrer"
-                className="text-accent hover:underline"
+                className="text-accent-text hover:underline"
               >
                 {project.repo_url}
               </a>
@@ -146,6 +146,15 @@ export default function ProjectDetail() {
               ? "Verified — the URL was confirmed live."
               : (project.verified_note ?? "Not verified yet — the URL has not been confirmed live.")}
           </Row>
+          {/* Round 5: monitoring state lives on the detail page (the
+              card carries one badge only). */}
+          <Row label="Monitoring">
+            {project.local_only
+              ? "Local only — runs on your laptop, not polled by DevAtlas."
+              : project.live_url || project.health_url
+                ? `Polled every ${project.check_interval_minutes} minutes.`
+                : "No live URL — not monitored."}
+          </Row>
           <Row label="Added">
             {project.created_at
               ? new Date(project.created_at).toLocaleString()
@@ -154,7 +163,7 @@ export default function ProjectDetail() {
         </dl>
       </div>
 
-      <div className="mt-6 rounded-lg border border-line bg-panel p-6">
+      <div className="mt-6 rounded-lg border border-line bg-raised p-6">
         <h2 className="text-base font-medium text-ink">Activity</h2>
         <p className="mt-1 text-sm text-muted">
           No activity yet. Status checks arrive with the status engine

@@ -125,7 +125,7 @@ export default function Settings() {
         Signed in as <span className="text-ink">{user?.email}</span>
       </p>
 
-      <section className="mb-6 rounded-lg border border-line bg-panel p-6">
+      <section className="mb-6 rounded-lg border border-line bg-raised p-6">
         <h2 className="mb-4 text-base font-medium text-ink">Change password</h2>
         <form onSubmit={changePassword} className="flex flex-col gap-4">
           <ErrorBox message={pwErr} />
@@ -159,7 +159,7 @@ export default function Settings() {
         </form>
       </section>
 
-      <section className="mb-6 rounded-lg border border-line bg-panel p-6">
+      <section className="mb-6 rounded-lg border border-line bg-raised p-6">
         <h2 className="mb-2 text-base font-medium text-ink">
           Two-factor authentication
         </h2>
@@ -280,7 +280,7 @@ export default function Settings() {
         )}
       </section>
 
-      <section className="rounded-lg border border-line bg-panel p-6">
+      <section className="rounded-lg border border-line bg-raised p-6">
         <h2 className="mb-2 text-base font-medium text-ink">Sessions</h2>
         <p className="mb-4 text-sm text-muted">
           Sign out on every device, including this one.

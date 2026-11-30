@@ -170,6 +170,12 @@ class Project(Base):
     # Batch 2 probe). False renders the honest "Unverified" tag.
     verified = Column(Boolean, nullable=False, default=False)
     verified_note = Column(Text, nullable=True)
+    # True when the project runs only on the owner's laptop (e.g.
+    # n8n): the poller never probes it — a stopped local process is
+    # not a "down" project, and its stale failed checks are noise.
+    # Set by the seed script / owner only, never through the API
+    # (like `verified`). Redesign round 5.
+    local_only = Column(Boolean, nullable=False, default=False)
     archived = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=_now, nullable=False)
     updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)

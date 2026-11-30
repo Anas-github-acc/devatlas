@@ -117,7 +117,7 @@ export default function ProjectModal({
         className="absolute inset-0 cursor-default bg-navy/70 backdrop-blur-sm"
       />
       <motion.div
-        className="relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-panel p-6 shadow-xl"
+        className="relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-raised p-6 shadow-xl"
         initial={reduce ? false : { opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}

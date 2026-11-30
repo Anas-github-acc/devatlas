@@ -71,11 +71,11 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-navy text-ink lg:pl-64">
       {/* Desktop left sidebar — the advanced-dashboard shell Khalid
-          asked for ("left side bar koi"). Hidden below lg. Round 3:
-          the sidebar is one step DARKER than the canvas (Linear
-          pattern) so the shell anchors the page instead of floating
-          in the same navy as everything else. */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-sidebar lg:flex">
+          asked for ("left side bar koi"). Hidden below lg. Round 5:
+          the sidebar is the app background itself with a 1px border
+          edge (the round-4 darker #010409 is gone — the audit found
+          two near-black bases fighting). */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-app lg:flex">
         <Link to="/" className="flex items-center gap-2 px-5 pt-5 pb-4">
           <img src="/logo.svg" alt="DevAtlas logo" className="h-9 w-9" />
           <span className="text-lg font-semibold tracking-tight text-ink">

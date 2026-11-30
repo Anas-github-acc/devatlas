@@ -68,7 +68,9 @@ def main() -> int:
                 return 1
             print(f"created: {item['name']} (id={r.json()['id']})")
             created += 1
-    # verified / verified_note are server-determined: set them in the DB.
+    # verified / verified_note / local_only are server-determined:
+    # set them in the DB. Re-running updates existing rows too, so
+    # flipping a project local-only in the JSON applies on re-seed.
     with SessionLocal() as db:
         for item in items:
             slug = item["name"].lower().replace(" ", "-")
@@ -78,6 +80,7 @@ def main() -> int:
                 continue
             row.verified = bool(item["verified"])
             row.verified_note = item["verified_note"]
+            row.local_only = bool(item.get("local_only", False))
         db.commit()
     print(f"done: {created} created, {skipped} skipped")
     return 0

@@ -9,11 +9,14 @@ import type { CheckRow } from "../lib/client.ts";
 
 export type SparkTone = "live" | "warning" | "down" | "muted";
 
+/* Round 5: tones come from the audit tokens (CSS variables, not
+ * hardcoded hex), and the fill below the line is 10% — the line
+ * colour is the project's CURRENT status, never always-green. */
 const TONE_COLOR: Record<SparkTone, string> = {
-  live: "#34d399",
-  warning: "#fbbf24",
-  down: "#f87171",
-  muted: "#94a3b8",
+  live: "var(--color-ok)",
+  warning: "var(--color-warn)",
+  down: "var(--color-down)",
+  muted: "var(--color-idle)",
 };
 
 const W = 120;
@@ -58,11 +61,15 @@ export default function Sparkline({
         aria-label={`Response history from ${values[0]} ms to ${values[values.length - 1]} ms`}
         preserveAspectRatio="none"
       >
-        <polygon points={area} fill={color} fillOpacity={0.08} />
+        <polygon
+          points={area}
+          style={{ fill: color }}
+          fillOpacity={0.1}
+        />
         <polyline
           points={points.join(" ")}
           fill="none"
-          stroke={color}
+          style={{ stroke: color }}
           strokeWidth={1.5}
           strokeLinejoin="round"
           strokeLinecap="round"

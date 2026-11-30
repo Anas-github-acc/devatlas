@@ -113,7 +113,7 @@ export default function ProjectForm() {
       </h1>
       <form
         onSubmit={submit}
-        className="flex flex-col gap-4 rounded-lg border border-line bg-panel p-6"
+        className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-6"
       >
         <ErrorBox message={error} />
         <Field label="Name">

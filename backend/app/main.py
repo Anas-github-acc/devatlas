@@ -317,6 +317,7 @@ def _project_out(p: Project) -> dict:
         "check_interval_minutes": p.check_interval_minutes,
         "tier": p.tier, "verified": p.verified,
         "verified_note": p.verified_note, "archived": p.archived,
+        "local_only": p.local_only,
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "updated_at": p.updated_at.isoformat() if p.updated_at else None,
     }
@@ -869,10 +870,19 @@ def projects_overview(user: User = Depends(get_current_user),
                 .all())
     items = []
     summary = {"total": 0, "live": 0, "warning": 0, "down": 0,
-               "unverified": 0}
+               "unverified": 0, "no_live_url": 0, "local_only": 0}
     for p in projects:
         latest = poller.latest_check(db, p.id)
-        if latest is None:
+        check_url = poller.check_url_for(p)
+        if p.local_only:
+            # Runs on the laptop only: never polled, never "down"
+            # — old failed rows (if any) must not bucket it.
+            bucket = "local_only"
+        elif check_url is None:
+            # No URL to probe at all: "Unverified" was the wrong
+            # word for these — they were never checkable.
+            bucket = "no_live_url"
+        elif latest is None:
             bucket = "unverified"
         elif latest.result == "up":
             bucket = "live"
@@ -889,9 +899,12 @@ def projects_overview(user: User = Depends(get_current_user),
             "latest_check": _check_out(latest) if latest else None,
             "uptime_24h": poller.uptime(db, p.id, 24),
             "consecutive_failures": poller.consecutive_failures(db, p.id),
-            "check_url": poller.check_url_for(p),
+            "check_url": check_url,
         })
-    return {"projects": items, "summary": summary}
+    # The slow threshold the poller classifies by, so the UI can
+    # show it ("Slow > 2 s") instead of hiding the definition.
+    return {"projects": items, "summary": summary,
+            "slow_threshold_ms": poller.SLOW_MS}
 
 
 @app.post(f"{V1}/projects", status_code=status.HTTP_201_CREATED)
@@ -1051,6 +1064,8 @@ async def project_check_now(project_id: int,
     async with poller.make_client() as client:
         row = await poller.check_project(db, project, client)
     if row is None:
-        return {"ok": False, "detail": "Project has no URL to check",
-                "check": None}
+        detail = ("Project runs locally — not monitored by the poller"
+                  if project.local_only else
+                  "Project has no URL to check")
+        return {"ok": False, "detail": detail, "check": None}
     return {"ok": True, "check": _check_out(row)}

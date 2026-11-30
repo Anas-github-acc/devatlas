@@ -28,7 +28,7 @@ def test_health_ok(client: TestClient):
     assert r.status_code == 200
     body = r.json()
     assert body["db"] == "ok"
-    assert body["alembic"] == "0002"
+    assert body["alembic"] == "0003"
     assert body["service"] == "devatlas"
 
 

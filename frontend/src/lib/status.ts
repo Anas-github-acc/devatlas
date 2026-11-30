@@ -10,7 +10,9 @@ export type DisplayStatusKey =
   | "warning"
   | "down"
   | "unverified"
-  | "nodata";
+  | "nodata"
+  | "no_live_url"
+  | "local_only";
 
 export interface DisplayStatus {
   key: DisplayStatusKey;
@@ -60,9 +62,38 @@ const META: Record<DisplayStatusKey, DisplayStatus> = {
     badge: "border border-line bg-panel-2 text-muted",
     rank: 3,
   },
+  /* Round 5 — the audit's status-model fix. "Unverified" was the
+   * wrong word twice over: a project with no URL was never
+   * checkable ("No live URL"), and a laptop-only project is not
+   * down just because its local process is off ("Local only").
+   * Both are grey, always with a label — never colour alone. */
+  no_live_url: {
+    key: "no_live_url",
+    label: "No live URL",
+    dot: "bg-slate-400",
+    badge: "border border-line bg-panel-2 text-muted",
+    rank: 3,
+  },
+  local_only: {
+    key: "local_only",
+    label: "Local only",
+    dot: "bg-slate-400",
+    badge: "border border-line bg-panel-2 text-muted",
+    rank: 3,
+  },
 };
 
 export function displayStatus(ps: ProjectStatus): DisplayStatus {
+  /* Local-only first: old failed rows may still sit in the table
+   * (history is history), but they must not drive the badge. A
+   * project with no check URL at all is "No live URL" even if an
+   * old check row exists (e.g. the URL was removed later). */
+  if (ps.project.local_only) {
+    return META.local_only;
+  }
+  if (ps.check_url === null) {
+    return META.no_live_url;
+  }
   const latest = ps.latest_check;
   if (latest === null) {
     return ps.project.verified ? META.nodata : META.unverified;

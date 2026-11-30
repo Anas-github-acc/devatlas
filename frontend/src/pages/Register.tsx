@@ -61,7 +61,7 @@ export default function Register() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="w-full max-w-md rounded-lg border border-line bg-panel p-8"
+        className="w-full max-w-md rounded-lg border border-line bg-raised p-8"
       >
         <div className="mb-6 flex items-center gap-3">
           <img src="/logo.svg" alt="DevAtlas logo" className="h-10 w-10" />
@@ -106,7 +106,7 @@ export default function Register() {
             </button>
             <p className="text-sm text-muted">
               Already have an account?{" "}
-              <Link to="/auth/login" className="text-accent hover:underline">
+              <Link to="/auth/login" className="text-accent-text hover:underline">
                 Sign in
               </Link>
             </p>

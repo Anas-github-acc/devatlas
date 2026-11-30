@@ -36,7 +36,7 @@
     "check_interval_minutes": 5,
     "tier": "free",
     "verified": false,
-    "verified_note": "No live URL found (no Render service, no homepage on repo) — Unverified"
+    "verified_note": "No live URL found (no Render service, no homepage on repo) — not monitored"
   },
   {
     "name": "Movie Collection API",
@@ -49,7 +49,7 @@
     "check_interval_minutes": 5,
     "tier": "free",
     "verified": false,
-    "verified_note": "No live URL found (no Render service, no homepage on repo) — Unverified"
+    "verified_note": "No live URL found (no Render service, no homepage on repo) — not monitored"
   },
   {
     "name": "SaveClip",
@@ -101,7 +101,7 @@
     "check_interval_minutes": 5,
     "tier": "free",
     "verified": false,
-    "verified_note": "Local only, no repo, no port — Unverified"
+    "verified_note": "No live URL, no repo, no port — not monitored"
   },
   {
     "name": "Canvix",
@@ -127,6 +127,7 @@
     "check_interval_minutes": 5,
     "tier": "free",
     "verified": true,
-    "verified_note": "URL is real (local n8n); server DOWN at check (no n8n process), order-app:3001 up, Neon DB reachable — checked 2026-11-30"
+    "verified_note": "URL is real (local n8n :5678); order-app :3001 up, Neon DB reachable — checked 2026-11-30",
+    "local_only": true
   }
 ]

@@ -8,7 +8,14 @@
  * Round 3: bars are SEMANTIC (live = emerald, not brand teal — the
  * round-2 audit found brand and live blurred together), a faint track
  * sits behind every bar so the scale reads at a glance, and values /
- * axis labels are mono (data type, not prose type). */
+ * axis labels are mono (data type, not prose type).
+ * Round 5: the audit found colour carrying NO information — every
+ * bar the same green whether 144 ms or 4.1 s. Bars are NEUTRAL now
+ * (accent at reduced emphasis); only the VALUE text is coloured, and
+ * only when the poller classified it slow. The slow threshold the
+ * poller uses is shown in the header ("Slow > 2 s") instead of
+ * hiding the definition. Axis labels move from slate-500 (3.75:1,
+ * FAIL for small text) to --text-3 (6.96:1). */
 import type { ProjectStatus } from "../lib/client.ts";
 import { displayStatus, formatResponseMs } from "../lib/status.ts";
 
@@ -18,13 +25,10 @@ const LABEL_W = 148;
 const VALUE_W = 64;
 const PAD_TOP = 6;
 const PAD_BOTTOM = 22;
-const BAR_COLOR: Record<string, string> = {
-  live: "#34d399",
-  warning: "#fbbf24",
-  down: "#f87171",
-  unverified: "#94a3b8",
-  nodata: "#94a3b8",
-};
+
+function formatThreshold(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(0)} s` : `${ms} ms`;
+}
 
 function truncate(name: string, max = 20): string {
   return name.length > max ? `${name.slice(0, max - 1)}…` : name;
@@ -32,8 +36,10 @@ function truncate(name: string, max = 20): string {
 
 export default function ResponseBarChart({
   projects,
+  slowThresholdMs,
 }: {
   projects: ProjectStatus[];
+  slowThresholdMs: number;
 }) {
   const rows = projects
     .filter((ps) => ps.check_url !== null)
@@ -79,7 +85,8 @@ export default function ResponseBarChart({
         Response time
       </h3>
       <p className="mt-0.5 text-xs text-muted">
-        Latest check per project — fastest first, real values only
+        Latest check per project — fastest first, real values only ·
+        Slow &gt; {formatThreshold(slowThresholdMs)}
       </p>
       <svg
         viewBox={`0 0 ${W} ${H}`}
@@ -94,7 +101,7 @@ export default function ResponseBarChart({
         {rows.map((row, i) => {
           const y = PAD_TOP + i * ROW_H;
           const meta = displayStatus(row.ps);
-          const color = BAR_COLOR[meta.key] ?? "#94a3b8";
+          const isSlow = meta.key === "warning";
           const width =
             row.ms !== null && max > 0
               ? Math.max(2, (row.ms / max) * barAreaW)
@@ -117,18 +124,20 @@ export default function ResponseBarChart({
                 width={barAreaW}
                 height={BAR_H}
                 rx={3}
-                fill="#ffffff"
+                style={{ fill: "var(--color-text)" }}
                 fillOpacity={0.04}
               />
               {row.ms !== null ? (
+                /* Neutral bar (round 5): accent at reduced emphasis.
+                   Only the VALUE text carries the slow signal. */
                 <rect
                   x={LABEL_W}
                   y={y}
                   width={width}
                   height={BAR_H}
                   rx={3}
-                  fill={color}
-                  fillOpacity={0.85}
+                  style={{ fill: "var(--color-accent)" }}
+                  fillOpacity={0.55}
                 />
               ) : (
                 <rect
@@ -138,7 +147,7 @@ export default function ResponseBarChart({
                   height={BAR_H}
                   rx={3}
                   fill="none"
-                  stroke="#475569"
+                  style={{ stroke: "var(--color-faint)" }}
                   strokeWidth={1}
                   strokeDasharray="3 2"
                 />
@@ -146,15 +155,21 @@ export default function ResponseBarChart({
               <text
                 x={LABEL_W + barAreaW + 8}
                 y={y + BAR_H / 2 + 4}
-                className="fill-slate-300 font-mono text-xs"
+                className={
+                  isSlow
+                    ? "fill-amber-400 font-mono text-xs"
+                    : "fill-slate-300 font-mono text-xs"
+                }
               >
                 {row.ms !== null ? formatResponseMs(row.ms) : "No data"}
               </text>
             </g>
           );
         })}
-        {/* Axis: 0 at the bar start, max at the bar end. */}
-        <text x={LABEL_W} y={H - 6} className="fill-slate-500 font-mono text-xs">
+        {/* Axis: 0 at the bar start, max at the bar end. Labels in
+            --text-3 (round 5): slate-500 was 3.75:1, below AA for
+            small text. */}
+        <text x={LABEL_W} y={H - 6} className="fill-slate-400 font-mono text-xs">
           0
         </text>
         {max > 0 ? (
@@ -162,14 +177,15 @@ export default function ResponseBarChart({
             x={LABEL_W + barAreaW}
             y={H - 6}
             textAnchor="end"
-            className="fill-slate-500 font-mono text-xs"
+            className="fill-slate-400 font-mono text-xs"
           >
             {formatResponseMs(max)}
           </text>
         ) : null}
       </svg>
       <p className="mt-1 text-xs text-muted">
-        Down / never-checked projects never measure a response — shown as
+        Bars are neutral — only a slow value is amber. Down /
+        never-checked projects never measure a response — shown as
         “No data”, never invented.
       </p>
     </div>

@@ -23,6 +23,16 @@
  * replaced by a horizontal stacked bar (§4 — angle/area are judged
  * poorly; a stacked bar is the accurate alternative).
  *
+ * Round 5 (2026-12-01, audit-driven): the palette is consolidated
+ * onto the audit's token block — one token per meaning, every hex in
+ * src behind a variable. The audit's "4 greens / 3 reds" claim was
+ * WRONG (grep: the code already had exactly one #34D399 and one
+ * #F87171 — the extra values were opacity blends in screenshots),
+ * so no multi-green fix was needed; the real strays were the
+ * leftover sky #38BDF8, #16233b, sidebar #010409 and the heavy
+ * down-card bg #2B1216 — all removed here. Sidebar is now the app
+ * background with a 1px border edge (not darker than the canvas).
+ *
  * Type: Inter for UI, JetBrains Mono for data/metadata (response
  * times, counts, timestamps, micro-labels). Scale: title 28px/-0.02em,
  * section 15px, KPI 32px tabular, micro-label 11px/600/uppercase/
@@ -34,14 +44,31 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas,
     monospace;
 
-  /* Canvas + surface ladder — each step one lightness up. Canvas is
-   * slate-950 #020617 (round 3's slate-900 #0F172A was one step too
-   * light — research §1/§7). Sidebar is DARKER than the canvas
-   * (Linear pattern): the shell anchors the page. */
+  /* Audit tokens (round 5) — ONE token per meaning. The older
+   * --color-navy / --color-surface / --color-live / ... names below
+   * are aliases of these values, so untouched files keep working. */
+  --color-app: #020617;
+  --color-card: #0f172a;
+  --color-raised: #1e293b;
+  --color-border: #1e293b;
+  --color-border-strong: #334155;
+  --color-text: #f8fafc;
+  --color-text-2: #cbd5e1;
+  --color-text-3: #94a3b8;
+  --color-accent-text: #828fff;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-down: #f87171;
+  --color-idle: #94a3b8;
+  --color-ok-bg: rgb(52 211 153 / 0.1);
+  --color-warn-bg: rgb(251 191 36 / 0.1);
+  --color-down-bg: rgb(248 113 113 / 0.08);
+  --color-idle-bg: rgb(148 163 184 / 0.1);
+
+  /* Aliases — same values, older names (navy/surface/panel-2,
+   * live/warn/down, ink/body/muted, accent-bright). */
   --color-navy: #020617;
-  --color-sidebar: #010409;
   --color-surface: #0f172a;
-  --color-panel: #16233b;
   --color-panel-2: #1e293b;
   /* Hairlines are translucent white, drawn once (Vercel/Geist rule):
    * white/8 default, white/15 strong. */
@@ -59,13 +86,8 @@
   --color-accent-deep: #4f58b8;
   --color-accent-ink: #ffffff;
 
-  /* Info — the logo's sky blue, kept as the single info colour. */
-  --color-info: #38bdf8;
-
   /* Semantic — status ONLY, never decoration. Unchanged from round 3. */
   --color-live: #34d399;
-  --color-warn: #fbbf24;
-  --color-down: #f87171;
   --color-unverified: #94a3b8;
 
   /* Text tiers — primary / secondary / tertiary / faint. */
@@ -76,8 +98,8 @@
 }
 
 body {
-  background-color: #020617;
-  color: #f8fafc;
+  background-color: var(--color-app);
+  color: var(--color-text);
   font-family: var(--font-sans);
 }
 
@@ -103,9 +125,13 @@ body {
   border: 1px solid rgb(255 255 255 / 0.08);
 }
 
+/* Round 5: a down card is a NORMAL card with a 3px left --down
+ * border — the old full red background (#2B1216) made "down" shout
+ * from four places at once. Red is rare now, so it reads. */
 .glass-down {
-  background-color: #2b1216;
-  border: 1px solid rgb(248 113 113 / 0.45);
+  background-color: var(--color-surface);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-left: 3px solid var(--color-down);
 }
 
 /* ---- Motion foundation (Batch 1) ----

@@ -3,15 +3,20 @@
  * poorly — a 24% vs 28% slice is indistinguishable; a stacked bar
  * reads length, the most accurately judged channel, and the same
  * legend keeps the exact counts). The segments are the REAL overview
- * summary counts — Live / Slow / Down / Unverified — nothing
- * invented. Zero total = the honest empty state, never a fake 100%. */
+ * summary counts — Live / Slow / Down / Unverified / No live URL /
+ * Local only — nothing invented. Zero total = the honest empty
+ * state, never a fake 100%. Round 5: segment colours are the audit
+ * tokens (CSS variables), and the two unmonitored states join the
+ * legend so the header numbers stay truthful. */
 import type { OverviewSummary } from "../lib/client.ts";
 
 const SLICES = [
-  { key: "live", label: "Live", color: "#34d399" },
-  { key: "warning", label: "Slow / cold start", color: "#fbbf24" },
-  { key: "down", label: "Down", color: "#f87171" },
-  { key: "unverified", label: "Unverified", color: "#94a3b8" },
+  { key: "live", label: "Live", color: "var(--color-ok)" },
+  { key: "warning", label: "Slow / cold start", color: "var(--color-warn)" },
+  { key: "down", label: "Down", color: "var(--color-down)" },
+  { key: "unverified", label: "Unverified", color: "var(--color-idle)" },
+  { key: "no_live_url", label: "No live URL", color: "var(--color-idle)" },
+  { key: "local_only", label: "Local only", color: "var(--color-faint)" },
 ] as const;
 
 type SliceKey = (typeof SLICES)[number]["key"];
@@ -41,6 +46,8 @@ export default function StatusMixBar({
     warning: summary.warning,
     down: summary.down,
     unverified: summary.unverified,
+    no_live_url: summary.no_live_url,
+    local_only: summary.local_only,
   };
 
   return (
@@ -56,7 +63,7 @@ export default function StatusMixBar({
       <div
         className="mt-4 flex h-3 overflow-hidden rounded-full bg-white/[0.04]"
         role="img"
-        aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified of ${total} projects`}
+        aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified, ${summary.no_live_url} without a live URL, ${summary.local_only} local-only of ${total} projects`}
       >
         {SLICES.map((s) => {
           const count = counts[s.key];

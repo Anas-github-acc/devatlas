@@ -125,15 +125,11 @@ export default function ProjectCard({
           >
             {project.name}
           </Link>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <LiveStatusBadge status={status} />
-            {/* The live badge already says "Unverified" for
-                never-checked projects — a second identical badge
-                adds nothing, so the verified badge is hidden then. */}
-            {live.key !== "unverified" ? (
-              <StatusBadge project={project} />
-            ) : null}
-          </div>
+          {/* Round 5: ONE status badge per card. The "Verified"
+              badge lived here as a second badge — it now lives
+              only on the detail page (StatusBadge is still
+              exported for ProjectDetail / ProjectModal). */}
+          <LiveStatusBadge status={status} />
         </div>
         {project.description ? (
           <p className="line-clamp-2 text-sm leading-relaxed text-body">
@@ -170,7 +166,9 @@ export default function ProjectCard({
             </dd>
           </div>
         </dl>
-        {stale ? (
+        {/* Round 5: unmonitored projects (local-only / no live
+            URL) are not "stale" — they are simply not polled. */}
+        {stale && live.key !== "local_only" && live.key !== "no_live_url" ? (
           <p className="text-xs text-amber-300">
             {latest
               ? `Stale — last checked ${formatRelative(latest.checked_at)}`

@@ -71,7 +71,7 @@ export default function Login() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="w-full max-w-md rounded-lg border border-line bg-panel p-8"
+        className="w-full max-w-md rounded-lg border border-line bg-raised p-8"
       >
         <div className="mb-6 flex items-center gap-3">
           <img src="/logo.svg" alt="DevAtlas logo" className="h-10 w-10" />
@@ -185,12 +185,12 @@ export default function Login() {
             <div className="flex items-center justify-between text-sm">
               <button
                 type="button"
-                className="text-accent hover:underline"
+                className="text-accent-text hover:underline"
                 onClick={() => setShowForgot(true)}
               >
                 Forgot password?
               </button>
-              <Link to="/auth/register" className="text-accent hover:underline">
+              <Link to="/auth/register" className="text-accent-text hover:underline">
                 Create an account
               </Link>
             </div>

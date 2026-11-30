@@ -23,7 +23,7 @@ export default function Soon({ kind }: { kind: keyof typeof COPY }) {
   const copy = COPY[kind];
   return (
     <div className="glass mx-auto max-w-xl rounded-xl p-8 text-center">
-      <p className="text-xs font-medium tracking-wide text-accent uppercase">
+      <p className="text-xs font-medium tracking-wide text-accent-text uppercase">
         Coming in {copy.batch}
       </p>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">

@@ -38,6 +38,12 @@ function headline(summary: OverviewData["summary"]): string {
   if (summary.unverified > 0) {
     return `All live, ${summary.unverified} unverified`;
   }
+  /* Round 5: "All systems live" would be a lie while projects sit
+   * unmonitored — say so plainly instead. */
+  const notMonitored = summary.no_live_url + summary.local_only;
+  if (notMonitored > 0) {
+    return `All monitored live · ${notMonitored} not monitored`;
+  }
   return "All systems live";
 }
 
@@ -169,6 +175,16 @@ export default function Overview() {
           count: summary.unverified,
           className: "bg-slate-400",
         },
+        {
+          key: "no_live_url",
+          count: summary.no_live_url,
+          className: "bg-slate-400",
+        },
+        {
+          key: "local_only",
+          count: summary.local_only,
+          className: "bg-slate-500",
+        },
       ].filter((s) => s.count > 0)
     : [];
 
@@ -228,8 +244,11 @@ export default function Overview() {
                 was the same size as the page title, so nothing stood
                 out), labels as uppercase micro-labels, and a context
                 line under each number — comparison is comprehension,
-                and every context line is real payload data. */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                and every context line is real payload data.
+                Round 5: six tiles, not four — the summary now counts
+                the unmonitored states separately (No live URL, Local
+                only) instead of hiding them inside "Unverified". */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
               <div className="glass rounded-xl p-4">
                 <p className="tnum text-[32px] font-semibold leading-none text-emerald-400">
                   <CountUp value={summary.live} />
@@ -280,6 +299,32 @@ export default function Overview() {
                     : "never checked"}
                 </p>
               </div>
+              <div className="glass rounded-xl p-4">
+                <p className="tnum text-[32px] font-semibold leading-none text-slate-400">
+                  <CountUp value={summary.no_live_url} />
+                </p>
+                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  No live URL
+                </p>
+                <p className="mt-1 text-xs text-body">
+                  {summary.no_live_url === 0
+                    ? "every project has a URL"
+                    : "no URL to check"}
+                </p>
+              </div>
+              <div className="glass rounded-xl p-4">
+                <p className="tnum text-[32px] font-semibold leading-none text-slate-400">
+                  <CountUp value={summary.local_only} />
+                </p>
+                <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  Local only
+                </p>
+                <p className="mt-1 text-xs text-body">
+                  {summary.local_only === 0
+                    ? "none local-only"
+                    : "runs on your laptop"}
+                </p>
+              </div>
             </div>
             {/* Atlas health bar — the same real summary counts as a
                 proportion strip. Hidden when there is nothing to show. */}
@@ -287,7 +332,7 @@ export default function Overview() {
               <div
                 className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-panel-2"
                 role="img"
-                aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified`}
+                aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified, ${summary.no_live_url} without a live URL, ${summary.local_only} local-only`}
               >
                 {segments.map((s) => (
                   <span
@@ -303,43 +348,32 @@ export default function Overview() {
           </div>
         ) : null}
 
-        {/* Attention box — down projects only, real poller data:
-            consecutive failures + the poller's own note. */}
+        {/* Attention bar — down projects only, real poller data.
+            Round 5: the big red block is gone (red in four places
+            made it noise). One compact line on --down-bg: count,
+            names, consecutive failures. Red stays rare, so it reads. */}
         {downList.length > 0 ? (
           <section
             aria-label="Needs attention"
-            className="glass-down mb-6 rounded-xl p-5"
+            className="mb-6 rounded-lg border border-line bg-down-bg px-4 py-2.5"
           >
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-red-300">
-              {downList.length} down — needs attention
-            </h2>
-            <ul className="mt-3 space-y-2">
-              {downList.map((ps) => (
-                <li
-                  key={ps.project.id}
-                  className="flex flex-wrap items-baseline gap-x-3 text-sm"
-                >
+            <p className="text-sm">
+              <span className="font-semibold text-red-300">
+                {downList.length} down:{" "}
+              </span>
+              {downList.map((ps, i) => (
+                <span key={ps.project.id}>
+                  {i > 0 ? ", " : ""}
                   <span className="font-medium text-ink">
                     {ps.project.name}
                   </span>
-                  <span className="text-red-300">
-                    {ps.consecutive_failures} failed in a row
-                  </span>
                   <span className="text-muted">
-                    last checked{" "}
-                    {formatRelative(ps.latest_check?.checked_at ?? null)}
+                    {" "}
+                    ({ps.consecutive_failures} failed)
                   </span>
-                  {ps.latest_check?.note ? (
-                    <span
-                      className="w-full truncate text-xs text-muted"
-                      title={ps.latest_check.note}
-                    >
-                      {ps.latest_check.note}
-                    </span>
-                  ) : null}
-                </li>
+                </span>
               ))}
-            </ul>
+            </p>
           </section>
         ) : null}
 
@@ -355,7 +389,10 @@ export default function Overview() {
             className="mb-6 grid gap-4 lg:grid-cols-5"
           >
             <div className="glass rounded-xl p-5 lg:col-span-3">
-              <ResponseBarChart projects={data.projects} />
+              <ResponseBarChart
+                projects={data.projects}
+                slowThresholdMs={data.slow_threshold_ms ?? 2000}
+              />
             </div>
             <div className="glass rounded-xl p-5 lg:col-span-2">
               <StatusMixBar summary={summary} />
@@ -372,8 +409,8 @@ export default function Overview() {
            coming. Skeleton blocks in the page's own shape; a spinner
            would be worse. */
         <div aria-label="Loading projects" aria-busy="true">
-          <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
+          <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
                 className="h-[104px] animate-pulse rounded-xl bg-surface"

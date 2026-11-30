@@ -37,7 +37,7 @@ export default function ResetPassword() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="w-full max-w-md rounded-lg border border-line bg-panel p-8"
+        className="w-full max-w-md rounded-lg border border-line bg-raised p-8"
       >
         <div className="mb-6 flex items-center gap-3">
           <img src="/logo.svg" alt="DevAtlas logo" className="h-10 w-10" />
@@ -53,7 +53,7 @@ export default function ResetPassword() {
             <NoteBox message={done} />
             <Link
               to="/auth/login"
-              className="mt-4 inline-block text-sm text-accent hover:underline"
+              className="mt-4 inline-block text-sm text-accent-text hover:underline"
             >
               Back to sign-in
             </Link>
