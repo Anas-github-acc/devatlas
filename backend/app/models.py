@@ -216,6 +216,9 @@ class Check(Base):
     status_code = Column(Integer, nullable=True)
     response_ms = Column(Integer, nullable=True)
     result = Column(String, nullable=False, default="not_checked")
+    # Free-text detail: "Cold start - woke in 42.1s", or a truncated
+    # transport error for a down result. Never a URL or a secret.
+    note = Column(Text, nullable=True)
     checked_at = Column(DateTime, default=_now, nullable=False)
 
     __table_args__ = (

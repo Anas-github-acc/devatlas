@@ -54,6 +54,7 @@ ENDPOINT_LIMITS: dict[str, tuple[int, int]] = {
     "auth/register": (10, 3600),       # registrations per IP / hour
     "projects/create": (30, 3600),     # project creates per user / hour
     "projects/update": (120, 3600),    # project updates per user / hour
+    "projects/check-now": (30, 3600),  # manual checks per user / hour
 }
 
 _EVICT_THRESHOLD = 5000

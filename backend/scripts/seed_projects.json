@@ -7,7 +7,7 @@
     "health_url": "https://cp-compass-api-1j9a.onrender.com/api/v1/health",
     "repo_url": "https://github.com/Khalid635/rung",
     "host": "Vercel",
-    "check_interval_minutes": 5,
+    "check_interval_minutes": 2,
     "tier": "free",
     "verified": true,
     "verified_note": "Live 200 (0.56s); backend health ok — checked 2026-11-30"

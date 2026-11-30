@@ -40,6 +40,21 @@ gradients, no emojis in the UI. Motion is CSS 3D transforms
 (perspective/tilt/depth) + GPU-cheap transform/opacity only — no
 three.js/WebGL (Rung's hero proved the cost).
 
+## Batch 2 — status engine (done 2026-11-30)
+
+Poller inside the FastAPI backend (30 s tick): health checks for
+every project with a URL, cold-start retry (15 s first try, one
+60 s wake-up retry — a slow first response is logged
+"Cold start - woke in Xs", never marked down), checks table,
+uptime over 24 h / 7 d / 30 d from real rows. Rung is checked
+every 2 min, everything else every 5 min. A GitHub Actions
+workflow (`.github/workflows/keep-alive.yml`) pings the backend
+every 5 min once `DEVATLAS_API_URL` is set after the Render
+deploy. Live probe (`backend/scripts/probe_batch2.py`) passed:
+SaveClip proved a real cold-start ("woke in 18.5s"), Swift
+Logistics and n8n honestly recorded down. Tests: 43 passed
+(Batch 1's 21 + Batch 2's 22).
+
 ## Local dev
 
 ```bash

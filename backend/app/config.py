@@ -97,3 +97,9 @@ RESET_TOKEN_EXPIRE_MINUTES = int(os.environ.get("RESET_TOKEN_EXPIRE_MINUTES", "3
 # MIGRATION_DATABASE_URL: the owner-role connection Alembic uses at
 # startup. Falls back to DATABASE_URL.
 MIGRATION_DATABASE_URL = os.environ.get("MIGRATION_DATABASE_URL", DATABASE_URL)
+
+# --- Status engine (Batch 2) -------------------------------------------
+# The in-process poller loop starts from the app lifespan. Tests set
+# POLLER_ENABLED=0 so no background loop runs inside TestClient.
+POLLER_ENABLED = os.environ.get("POLLER_ENABLED", "1") == "1"
+POLLER_TICK_SECONDS = int(os.environ.get("POLLER_TICK_SECONDS", "30"))

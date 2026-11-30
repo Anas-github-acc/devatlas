@@ -15,6 +15,7 @@ import hmac
 import os
 import re
 import secrets
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -25,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import audit, mailer, ratelimit, totp
+from . import audit, mailer, poller, ratelimit, totp
 from .auth import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
@@ -56,6 +57,7 @@ from .config import (
     IS_PROD,
     MAX_BODY_BYTES,
     MIN_PASSWORD_LENGTH,
+    POLLER_ENABLED,
     RESEND_API_KEY,
     RESET_TOKEN_EXPIRE_MINUTES,
 )
@@ -65,6 +67,7 @@ from .models import (
     PROJECT_TIERS,
     PROJECT_TYPES,
     BackupCode,
+    Check,
     EmailVerification,
     PasswordResetToken,
     Project,
@@ -94,7 +97,14 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001 — startup must not hide this
         audit.log("app.migration_failed", detail=str(exc)[:200])
         raise
-    yield
+    # Batch 2: in-process status-engine loop. Tests set
+    # POLLER_ENABLED=0 so no background task runs in TestClient.
+    if POLLER_ENABLED:
+        poller.start_poller()
+    try:
+        yield
+    finally:
+        poller.stop_poller()
 
 
 # Interactive API docs are public by default. Disable them outside local
@@ -908,3 +918,73 @@ def unarchive_project(project_id: int, user: User = Depends(get_current_user),
     project.archived = False
     db.commit()
     return _project_out(project)
+
+
+# ---------- status engine (Batch 2) --------------------------------------
+def _check_out(c: Check) -> dict:
+    return {
+        "id": c.id, "project_id": c.project_id,
+        "status_code": c.status_code, "response_ms": c.response_ms,
+        "result": c.result, "note": c.note,
+        "checked_at": c.checked_at.isoformat() if c.checked_at else None,
+    }
+
+
+@app.get(f"{V1}/projects/{{project_id}}/status")
+def project_status(project_id: int, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Latest check + 24 h uptime + consecutive failures for one
+    project. No check yet -> latest_check None, uptime null."""
+    project = _get_project_or_404(db, user.id, project_id)
+    latest = poller.latest_check(db, project.id)
+    return {
+        "project": _project_out(project),
+        "latest_check": _check_out(latest) if latest else None,
+        "uptime_24h": poller.uptime(db, project.id, 24),
+        "consecutive_failures": poller.consecutive_failures(db, project.id),
+        "check_url": poller.check_url_for(project),
+    }
+
+
+@app.get(f"{V1}/projects/{{project_id}}/checks")
+def project_checks(project_id: int, limit: int = 50, offset: int = 0,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Recent check rows, newest first. limit clamped to 1-100,
+    offset to >= 0."""
+    _get_project_or_404(db, user.id, project_id)
+    limit = max(1, min(100, limit))
+    offset = max(0, offset)
+    rows = (db.query(Check)
+            .filter_by(project_id=project_id)
+            .order_by(Check.checked_at.desc(), Check.id.desc())
+            .offset(offset).limit(limit).all())
+    return [_check_out(c) for c in rows]
+
+
+@app.get(f"{V1}/projects/{{project_id}}/uptime")
+def project_uptime(project_id: int, hours: int = 24,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Uptime over the last `hours` (clamped 1-720) from real check
+    rows. Empty window -> uptime_pct null, never a fake 100."""
+    _get_project_or_404(db, user.id, project_id)
+    hours = max(1, min(720, hours))
+    return poller.uptime(db, project_id, hours)
+
+
+@app.post(f"{V1}/projects/{{project_id}}/check-now")
+async def project_check_now(project_id: int,
+                            user: User = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    """Runs one check immediately and records it. Rate-limited
+    30/hour/user (a manual check hits an external URL). May take
+    ~75 s worst case (15 s first try + 60 s wake-up retry)."""
+    ratelimit.check_endpoint_allowed("projects/check-now", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    async with poller.make_client() as client:
+        row = await poller.check_project(db, project, client)
+    if row is None:
+        return {"ok": False, "detail": "Project has no URL to check",
+                "check": None}
+    return {"ok": True, "check": _check_out(row)}

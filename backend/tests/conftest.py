@@ -21,6 +21,8 @@ os.environ["SECRET_KEY"] = "test-secret-key-for-batch1-tests-only-0123456789"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 os.environ["FRONTEND_URL"] = "http://localhost:5173"
+# Batch 2: no background poller loop inside TestClient.
+os.environ["POLLER_ENABLED"] = "0"
 os.environ.pop("RESEND_API_KEY", None)
 os.environ.pop("MIGRATION_DATABASE_URL", None)
 
@@ -48,7 +50,13 @@ def client():
 
 @pytest.fixture()
 def db():
+    # Wipe rows first: tests that use only `db` (no `client`) share
+    # the file across the session, so without this the second
+    # _make_user call hits the users.email UNIQUE constraint.
     session = SessionLocal()
+    for table in reversed(Base.metadata.sorted_tables):
+        session.execute(table.delete())
+    session.commit()
     try:
         yield session
     finally:
