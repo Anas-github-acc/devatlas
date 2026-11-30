@@ -1,8 +1,11 @@
+/* Reset-password page — same emerald & gold auth shell as the login
+ * page (login redesign, 2026-12-01), without the curtain: there is no
+ * panel to mirror to here. Logic is unchanged from the old page. */
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { motion } from "framer-motion";
 import { ApiError, authApi } from "../lib/client.ts";
-import { ErrorBox, Field, NoteBox, buttonPrimary, inputClass } from "../components/ui.tsx";
+import { FloatField } from "./AuthPage.tsx";
+import "./Auth.css";
 
 export default function ResetPassword() {
   const [params] = useSearchParams();
@@ -32,63 +35,69 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-navy px-4">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className="w-full max-w-md rounded-lg border border-line bg-raised p-8"
-      >
-        <div className="mb-6 flex items-center gap-3">
-          <img src="/logo.svg" alt="DevAtlas logo" className="h-10 w-10" />
-          <div>
-            <h1 className="text-xl font-semibold text-ink">DevAtlas</h1>
-            <p className="text-sm text-muted">Reset your password</p>
+    <div className="auth-page">
+      <div className="border-shell narrow">
+        <div className="auth-card-simple">
+          <div className="auth-brand">
+            <img
+              src="/logo.svg"
+              alt="DevAtlas logo"
+              className="auth-brand-logo"
+            />
+            <span className="auth-brand-name">DevAtlas</span>
           </div>
-        </div>
-        {!token ? (
-          <ErrorBox message="This reset link is missing its token. Open the link from your email again." />
-        ) : done ? (
-          <>
-            <NoteBox message={done} />
-            <Link
-              to="/auth/login"
-              className="mt-4 inline-block text-sm text-accent-text hover:underline"
-            >
-              Back to sign-in
-            </Link>
-          </>
-        ) : (
-          <form onSubmit={submit} className="flex flex-col gap-4">
-            <ErrorBox message={error} />
-            <Field label="New password" hint="At least 8 characters.">
-              <input
-                className={inputClass}
+          <h2 className="form-title">Reset your password</h2>
+          {!token ? (
+            <p className="auth-error" role="alert">
+              This reset link is missing its token. Open the link from your
+              email again.
+            </p>
+          ) : done ? (
+            <>
+              <p className="auth-note" role="status">
+                {done}
+              </p>
+              <div className="switch-row">
+                <Link to="/auth/login" className="switch-link">
+                  Back to sign-in
+                </Link>
+              </div>
+            </>
+          ) : (
+            <form onSubmit={submit} className="auth-form">
+              {error ? (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              <FloatField
+                id="reset-password"
+                label="New password"
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={setPassword}
                 autoComplete="new-password"
                 minLength={8}
+                hint="At least 8 characters."
                 required
               />
-            </Field>
-            <Field label="Repeat new password">
-              <input
-                className={inputClass}
+              <FloatField
+                id="reset-confirm"
+                label="Repeat new password"
                 type="password"
                 value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
+                onChange={setConfirm}
                 autoComplete="new-password"
                 minLength={8}
                 required
               />
-            </Field>
-            <button type="submit" disabled={busy} className={buttonPrimary}>
-              {busy ? "Resetting…" : "Reset password"}
-            </button>
-          </form>
-        )}
-      </motion.div>
+              <button type="submit" disabled={busy} className="btn-submit">
+                {busy ? "Resetting…" : "Reset password"}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

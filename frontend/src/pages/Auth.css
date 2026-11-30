@@ -1,0 +1,607 @@
+/* DevAtlas auth pages — emerald & gold (login redesign, 2026-12-01).
+ *
+ * Visual source: Instagram post by code_and_craft.dev, "Login page
+ * Part 3 — emerald & gold, diagonal curtain transition". The spec in
+ * ~/workspace/devatlas-template-review/login-emerald-gold-spec.md was
+ * extracted from the post's video and had several wrong measurements
+ * (card 780x460, shapes 880px, bottom-anchored info text). The values
+ * below were corrected 2026-12-01 against the post's own free code,
+ * github.com/code-and-craft-dev/Login-Page-3 (single-file index.html):
+ * shell max-width 840px, card 510px tall, shapes 920px, shape2 left
+ * 205px / skewY(-41deg), info panels 45% and vertically CENTRED
+ * (justify-content: center) — the centring is what keeps the register
+ * info text on the emerald instead of crossing the diagonal.
+ * Only the fields/copy are mapped onto DevAtlas's real auth (email +
+ * password, TOTP, forgot/reset, email verification); the panel
+ * transitions are kept at the panel level (0.35s stagger) rather than
+ * the original's per-element .anim cascade.
+ *
+ * The dashboard keeps its round-5 indigo/slate system — this file is
+ * scoped to the auth pages only (.auth-page and below).
+ */
+
+.auth-page {
+  --porcelain: #fdfcf9;
+  --alabaster: #f8f7f4;
+  --emerald-950: #022c22;
+  --emerald-900: #064e3b;
+  --emerald-800: #065f46;
+  --emerald-700: #047857;
+  --gold-light: #f6e6b4;
+  --gold-mid: #d4af37;
+  --gold-deep: #a87f24;
+  --ink: #0f2922;
+  --muted: #526861;
+  --ease-spring: cubic-bezier(0.77, 0, 0.175, 1);
+
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background-color: var(--alabaster);
+  background-image:
+    radial-gradient(circle at 18% 20%, rgba(212, 175, 55, 0.09), transparent 48%),
+    radial-gradient(circle at 82% 80%, rgba(6, 78, 59, 0.08), transparent 48%);
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--ink);
+  overflow-x: hidden;
+}
+
+.auth-page button:focus-visible,
+.auth-page a:focus-visible {
+  outline: 2px solid var(--gold-mid);
+  outline-offset: 2px;
+}
+
+/* ---- Card shell (original) ---- */
+.border-shell {
+  position: relative;
+  width: 100%;
+  max-width: 840px;
+  padding: 1.5px;
+  border-radius: 22px;
+  background: linear-gradient(
+    135deg,
+    rgba(246, 230, 180, 0.85) 0%,
+    rgba(168, 127, 36, 0.55) 36%,
+    rgba(6, 78, 59, 0.28) 68%,
+    rgba(246, 230, 180, 0.78) 100%
+  );
+  box-shadow:
+    0 28px 64px -20px rgba(2, 44, 34, 0.28),
+    0 10px 28px -12px rgba(168, 127, 36, 0.16);
+}
+
+.border-shell.narrow {
+  max-width: 480px;
+}
+
+.auth-card {
+  position: relative;
+  width: 100%;
+  height: 510px;
+  background: var(--porcelain);
+  border-radius: 20.5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Simple (non-curtain) card for the reset page — same shell, same
+ * tokens, no info panel to mirror. */
+.auth-card-simple {
+  background: var(--porcelain);
+  border-radius: 20.5px;
+  padding: 40px 42px;
+}
+
+/* ---- Diagonal curtain (original) ---- */
+.curved-shape,
+.curved-shape2 {
+  position: absolute;
+  width: 920px;
+  pointer-events: none;
+}
+
+.curved-shape {
+  right: -10px;
+  top: -10px;
+  height: 640px;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(246, 230, 180, 0.08), transparent 60%),
+    linear-gradient(135deg, var(--emerald-950) 0%, var(--emerald-900) 56%, var(--emerald-800) 100%);
+  border-bottom: 1.5px solid var(--gold-light);
+  box-shadow: 0 4px 18px rgba(168, 127, 36, 0.32);
+  transform-origin: bottom right;
+  transform: rotate(10deg) skewY(40deg);
+  transition: transform 0.95s var(--ease-spring);
+  transition-delay: 0.52s;
+  z-index: 2;
+}
+
+.auth-card.active .curved-shape {
+  transform: rotate(0deg) skewY(0deg);
+  transition-delay: 0.16s;
+}
+
+.curved-shape2 {
+  left: 205px;
+  top: 100%;
+  height: 700px;
+  background: var(--porcelain);
+  border-top: 1.5px solid transparent;
+  box-shadow: 0 -4px 18px transparent;
+  transform-origin: bottom left;
+  transform: rotate(0deg) skewY(0deg);
+  transition:
+    transform 0.95s var(--ease-spring),
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+  transition-delay: 0.14s;
+  z-index: 3;
+}
+
+.auth-card.active .curved-shape2 {
+  border-top-color: var(--gold-light);
+  box-shadow: 0 -4px 18px rgba(168, 127, 36, 0.28);
+  transform: rotate(-11deg) skewY(-41deg);
+  transition-delay: 0.5s;
+}
+
+/* ---- Form / info panels ---- */
+/* Panel-level transitions (0.35s stagger on the switch). The original
+ * animates each child with a staggered .anim cascade instead; the
+ * panel-level version is kept here as the simpler equivalent. */
+.form-box,
+.info-content {
+  transition:
+    opacity 0.45s ease,
+    transform 0.55s var(--ease-spring);
+}
+
+.form-box {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 50%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.form-box.login {
+  left: 0;
+  padding: 0 54px 0 46px;
+  opacity: 1;
+  transform: translateX(0);
+  transition-delay: 0.35s;
+}
+
+.auth-card.active .form-box.login {
+  opacity: 0;
+  transform: translateX(-32px);
+  pointer-events: none;
+  transition-delay: 0s;
+}
+
+.form-box.register {
+  right: 0;
+  padding: 0 46px 0 58px;
+  opacity: 0;
+  transform: translateX(32px);
+  pointer-events: none;
+  transition-delay: 0s;
+}
+
+.auth-card.active .form-box.register {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+  transition-delay: 0.35s;
+}
+
+.info-content {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 45%;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.info-content.login {
+  right: 0;
+  align-items: flex-end;
+  text-align: right;
+  padding: 0 42px 92px 88px;
+  opacity: 1;
+  transform: translateX(0);
+  transition-delay: 0.35s;
+}
+
+.auth-card.active .info-content.login {
+  opacity: 0;
+  transform: translateX(32px);
+  transition-delay: 0s;
+}
+
+.info-content.register {
+  left: 0;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0 88px 92px 42px;
+  opacity: 0;
+  transform: translateX(-32px);
+  transition-delay: 0s;
+}
+
+.auth-card.active .info-content.register {
+  opacity: 1;
+  transform: translateX(0);
+  transition-delay: 0.35s;
+}
+
+/* ---- Brand (DevAtlas — not in the post, kept compact) ---- */
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.auth-brand-logo {
+  height: 32px;
+  width: 32px;
+}
+
+.auth-brand-name {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--emerald-950);
+}
+
+/* ---- Typography (original) ---- */
+.form-title {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 31px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--emerald-950);
+  margin: 0 0 22px;
+}
+
+.gold-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 230, 180, 0.38);
+  background: rgba(246, 230, 180, 0.08);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--gold-light);
+  margin-bottom: 14px;
+}
+
+.gold-heading {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  background: linear-gradient(135deg, #fbf0ce 0%, #e1bd5c 45%, #f7e6b2 72%, #b98e2c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  margin: 0 0 14px;
+}
+
+.gold-heading em {
+  font-style: italic;
+  font-weight: 600;
+}
+
+.info-copy {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: rgba(248, 247, 244, 0.88);
+  max-width: 215px;
+  margin: 0;
+}
+
+/* ---- Forms (original) ---- */
+.auth-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-panel {
+  display: flex;
+  flex-direction: column;
+  animation: auth-panel-in 0.3s ease both;
+}
+
+@keyframes auth-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-lead {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0 0 4px;
+}
+
+.auth-lead strong {
+  color: var(--ink);
+}
+
+.auth-hint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Underline-only floating-label inputs (original). The " " placeholder
+ * keeps :placeholder-shown working for the float. */
+.input-box {
+  position: relative;
+  width: 100%;
+  height: 50px;
+  margin-top: 18px;
+}
+
+.auth-input {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid rgba(6, 78, 59, 0.24);
+  border-radius: 0;
+  padding: 14px 36px 4px 0;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.35s ease;
+}
+
+.auth-input:focus,
+.auth-input:not(:placeholder-shown) {
+  border-bottom-color: var(--emerald-700);
+}
+
+.floating-label {
+  position: absolute;
+  left: 0;
+  top: 54%;
+  transform: translateY(-50%);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  pointer-events: none;
+  transition:
+    top 0.3s ease,
+    font-size 0.3s ease,
+    color 0.3s ease;
+}
+
+.auth-input:focus ~ .floating-label,
+.auth-input:not(:placeholder-shown) ~ .floating-label {
+  top: 4px;
+  transform: translateY(0);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--emerald-700);
+}
+
+.btn-submit {
+  position: relative;
+  width: 100%;
+  height: 46px;
+  margin-top: 26px;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  border-radius: 12px;
+  background: linear-gradient(
+    135deg,
+    var(--emerald-950) 0%,
+    var(--emerald-900) 58%,
+    var(--emerald-800) 100%
+  );
+  color: var(--gold-light);
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 10px 24px -10px rgba(2, 44, 34, 0.55);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.btn-submit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 20%, rgba(246, 230, 180, 0.24) 50%, transparent 80%);
+  transform: translateX(-100%);
+  transition: transform 0.65s ease;
+}
+
+.btn-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--gold-light);
+  box-shadow:
+    0 14px 28px -10px rgba(2, 44, 34, 0.65),
+    0 0 16px rgba(212, 175, 55, 0.28);
+}
+
+.btn-submit:hover:not(:disabled)::before {
+  transform: translateX(100%);
+}
+
+.btn-submit:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.switch-text {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.switch-link {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  margin-left: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--emerald-700);
+  text-decoration: none;
+  border-bottom: 1.5px solid transparent;
+  transition: color 0.25s ease, border-color 0.25s ease;
+}
+
+.switch-link:hover {
+  color: var(--gold-deep);
+  border-bottom-color: var(--gold-mid);
+}
+
+/* Error / note boxes — no error colour exists in the original, so these
+ * use quiet tints that fit the palette (red tint for errors, emerald
+ * tint for notes). */
+.auth-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  margin: 0 0 4px;
+}
+
+.auth-note {
+  background: rgba(4, 120, 87, 0.08);
+  border: 1px solid rgba(4, 120, 87, 0.25);
+  color: #065f46;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  margin: 0 0 4px;
+}
+
+/* ---- Responsive (original) ---- */
+@media (max-width: 720px) {
+  .auth-card {
+    height: auto;
+    min-height: 490px;
+  }
+
+  .curved-shape,
+  .curved-shape2,
+  .info-content {
+    display: none;
+  }
+
+  .form-box {
+    width: 100%;
+    left: 0;
+    right: auto;
+    padding: 40px 28px 34px;
+    transition-delay: 0s !important;
+  }
+
+  .form-box.login,
+  .form-box.register {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+  }
+
+  .auth-card:not(.active) .form-box.login {
+    position: relative;
+    visibility: visible;
+  }
+
+  .auth-card.active .form-box.register {
+    position: relative;
+    visibility: visible;
+  }
+
+  /* Top emerald-gold accent bar on mobile (original). */
+  .form-box.login::before,
+  .form-box.register::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 5px;
+    background: linear-gradient(90deg, var(--emerald-950), var(--emerald-800), var(--gold-mid));
+  }
+
+  .auth-card-simple {
+    padding: 40px 28px 34px;
+  }
+}
+
+/* ---- Reduced motion (original) ---- */
+@media (prefers-reduced-motion: reduce) {
+  .curved-shape,
+  .curved-shape2,
+  .form-box,
+  .info-content,
+  .btn-submit,
+  .btn-submit::before {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .auth-panel {
+    animation: none;
+  }
+}

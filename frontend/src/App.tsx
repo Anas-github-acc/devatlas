@@ -1,8 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth.tsx";
 import Layout from "./components/Layout.tsx";
-import Login from "./pages/Login.tsx";
-import Register from "./pages/Register.tsx";
+import AuthPage from "./pages/AuthPage.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import Overview from "./pages/Overview.tsx";
 import ProjectDetail from "./pages/ProjectDetail.tsx";
@@ -42,11 +41,14 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          {/* Both auth routes render the same AuthPage component, so
+              React keeps it mounted across the switch and the curtain
+              animation plays (login redesign, 2026-12-01). */}
           <Route
             path="/auth/login"
             element={
               <GuestOnly>
-                <Login />
+                <AuthPage />
               </GuestOnly>
             }
           />
@@ -54,7 +56,7 @@ export default function App() {
             path="/auth/register"
             element={
               <GuestOnly>
-                <Register />
+                <AuthPage />
               </GuestOnly>
             }
           />
