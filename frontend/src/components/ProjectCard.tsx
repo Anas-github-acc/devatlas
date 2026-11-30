@@ -1,6 +1,11 @@
 import { motion, type Variants } from "framer-motion";
 import { Link } from "react-router-dom";
-import type { CheckRow, Project, ProjectStatus } from "../lib/client.ts";
+import type {
+  CheckRow,
+  Project,
+  ProjectStatus,
+  UptimeDay,
+} from "../lib/client.ts";
 import {
   displayStatus,
   formatRelative,
@@ -9,6 +14,7 @@ import {
   isStale,
 } from "../lib/status.ts";
 import Sparkline, { type SparkTone } from "./Sparkline.tsx";
+import UptimeStrip from "./UptimeStrip.tsx";
 
 /* Arc-fan variants — the parent Overview grid drives the stagger;
  * each card enters from a curved arc (rotateY alternates by column)
@@ -72,11 +78,13 @@ function sparkTone(key: string): SparkTone {
 export default function ProjectCard({
   status,
   history,
+  uptimeDays,
   index,
   onSelect,
 }: {
   status: ProjectStatus;
   history?: CheckRow[];
+  uptimeDays?: UptimeDay[];
   index?: number;
   onSelect: (status: ProjectStatus) => void;
 }) {
@@ -133,6 +141,9 @@ export default function ProjectCard({
           </p>
         ) : null}
         <Sparkline checks={history ?? []} tone={sparkTone(live.key)} />
+        {/* 90-day uptime strip (round 4) — real days only; a missing
+            strip is the honest "No uptime history yet", never fake. */}
+        <UptimeStrip days={uptimeDays ?? []} />
         <dl className="mt-auto grid grid-cols-3 gap-x-2 gap-y-1">
           <div>
             <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">

@@ -200,6 +200,17 @@ export interface OverviewSummary {
   unverified: number;
 }
 
+export interface UptimeDay {
+  date: string; // YYYY-MM-DD (UTC)
+  up: number;
+  down: number;
+  checks: number;
+  /* up = all checks answered that day; partial = some down;
+   * down = every check failed; none = no checks that day (never
+   * rendered as green — an honest gap, not fake uptime). */
+  status: "up" | "partial" | "down" | "none";
+}
+
 export interface OverviewData {
   projects: ProjectStatus[];
   summary: OverviewSummary;
@@ -297,6 +308,8 @@ export const projectsApi = {
   unarchive: (id: number) =>
     api<Project>(`/api/v1/projects/${id}/unarchive`, { method: "POST" }),
   overview: () => api<OverviewData>("/api/v1/projects/overview"),
+  uptimeDays: (id: number, days = 90) =>
+    api<UptimeDay[]>(`/api/v1/projects/${id}/uptime-days?days=${days}`),
   status: (id: number) =>
     api<ProjectStatus>(`/api/v1/projects/${id}/status`),
   checks: (id: number, limit = 5) =>

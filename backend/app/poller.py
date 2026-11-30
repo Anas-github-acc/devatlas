@@ -267,6 +267,55 @@ def uptime(db, project_id: int, hours: int) -> dict:
     }
 
 
+def uptime_days(db, project_id: int, days: int) -> list:
+    """Per-day uptime for the last `days` calendar days (UTC), oldest
+    first — the status-page strip (redesign round 4). Always `days`
+    rows: a day with no checks is status "none", an honest gap, never
+    rendered as green. "Up" is up + slow + cold-start (the service
+    answered); "down" is failed checks. A day is "up" when every check
+    answered, "down" when every check failed, "partial" in between;
+    not_checked rows are excluded, as in uptime()."""
+    from datetime import date, datetime, time, timedelta
+
+    from sqlalchemy import func
+
+    today = utcnow_naive().date()
+    start = today - timedelta(days=days - 1)
+    rows = (db.query(func.date(Check.checked_at).label("day"),
+                     Check.result, func.count())
+            .filter(Check.project_id == project_id,
+                    Check.checked_at >= datetime.combine(start, time.min))
+            .group_by("day", Check.result).all())
+    per_day: dict = {}
+    for day, result, count in rows:
+        if isinstance(day, str):
+            day = date.fromisoformat(day)
+        per_day.setdefault(day, {})[result] = count
+    out = []
+    for i in range(days):
+        d = start + timedelta(days=i)
+        counts = per_day.get(d, {})
+        up_n = sum(counts.get(r, 0) for r in RESULTS_UP)
+        down_n = counts.get("down", 0)
+        total = up_n + down_n
+        if total == 0:
+            status = "none"
+        elif down_n == 0:
+            status = "up"
+        elif up_n == 0:
+            status = "down"
+        else:
+            status = "partial"
+        out.append({
+            "date": d.isoformat(),
+            "up": up_n,
+            "down": down_n,
+            "checks": total,
+            "status": status,
+        })
+    return out
+
+
 # ---------- background loop (started from the app lifespan) ---------------
 _poller_task: asyncio.Task | None = None
 

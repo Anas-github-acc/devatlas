@@ -7,6 +7,7 @@ import {
   type CheckRow,
   type OverviewData,
   type ProjectStatus,
+  type UptimeDay,
 } from "../lib/client.ts";
 import { displayStatus, formatRelative } from "../lib/status.ts";
 import ProjectCard from "../components/ProjectCard.tsx";
@@ -14,7 +15,7 @@ import ProjectModal from "../components/ProjectModal.tsx";
 import ActivityFeed from "../components/ActivityFeed.tsx";
 import CountUp from "../components/CountUp.tsx";
 import ResponseBarChart from "../components/ResponseBarChart.tsx";
-import StatusDonut from "../components/StatusDonut.tsx";
+import StatusMixBar from "../components/StatusMixBar.tsx";
 import { ErrorBox, buttonPrimary, buttonSecondary } from "../components/ui.tsx";
 
 /* Stagger container — cards fan in on a curved arc (FleetFlow reel
@@ -60,6 +61,9 @@ export default function Overview() {
   const reduce = useReducedMotion();
   const [data, setData] = useState<OverviewData | null>(null);
   const [history, setHistory] = useState<Record<number, CheckRow[]>>({});
+  const [uptimeDays, setUptimeDays] = useState<Record<number, UptimeDay[]>>(
+    {},
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +97,20 @@ export default function Overview() {
         }
       });
       setHistory(next);
+      // 90-day uptime per project — real check rows, one call per
+      // project, same allSettled pattern: a single failure must not
+      // break the page, and a missing strip shows the honest
+      // "No uptime history yet" state instead of fake days.
+      const uptimeResults = await Promise.allSettled(
+        d.projects.map((ps) => projectsApi.uptimeDays(ps.project.id, 90)),
+      );
+      const nextUptime: Record<number, UptimeDay[]> = {};
+      uptimeResults.forEach((r, i) => {
+        if (r.status === "fulfilled") {
+          nextUptime[d.projects[i].project.id] = r.value;
+        }
+      });
+      setUptimeDays(nextUptime);
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Could not load projects",
@@ -189,7 +207,7 @@ export default function Overview() {
               {newestCheck ? formatRelative(newestCheck) : "never"}
             </span>
             {/* ONE primary action per view (Add project). Refresh is
-                secondary — round 2 had two solid teal buttons. */}
+                secondary — round 2 had two solid buttons. */}
             <button
               type="button"
               onClick={() => void load(true)}
@@ -325,8 +343,10 @@ export default function Overview() {
           </section>
         ) : null}
 
-        {/* Analytics — bar chart + donut (redesign round 2): real
-            data only, hand-rolled SVG, no chart library. */}
+        {/* Analytics — bar chart + status mix bar (redesign round 4):
+            real data only, hand-rolled SVG/CSS, no chart library. The
+            round-2 donut is gone — research §4: angle/area are judged
+            poorly, a stacked bar reads length, the accurate channel. */}
         {data && summary ? (
           <motion.div
             initial={reduce ? false : { opacity: 0, y: 12 }}
@@ -338,7 +358,7 @@ export default function Overview() {
               <ResponseBarChart projects={data.projects} />
             </div>
             <div className="glass rounded-xl p-5 lg:col-span-2">
-              <StatusDonut summary={summary} />
+              <StatusMixBar summary={summary} />
             </div>
           </motion.div>
         ) : null}
@@ -397,6 +417,7 @@ export default function Overview() {
                 key={ps.project.id}
                 status={ps}
                 history={history[ps.project.id]}
+                uptimeDays={uptimeDays[ps.project.id]}
                 index={i}
                 onSelect={setSelected}
               />

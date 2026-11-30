@@ -10,7 +10,7 @@ import { useAuth } from "../lib/auth.tsx";
 function sidebarNavClass({ isActive }: { isActive: boolean }) {
   return `flex items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm ${
     isActive
-      ? "border-accent bg-teal-400/10 font-medium text-teal-300"
+      ? "border-accent bg-indigo-400/10 font-medium text-indigo-300"
       : "border-transparent text-muted hover:bg-panel-2 hover:text-ink"
   }`;
 }

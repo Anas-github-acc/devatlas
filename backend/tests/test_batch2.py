@@ -277,6 +277,73 @@ def test_consecutive_failures(db):
     assert poller.consecutive_failures(db, proj.id) == 0
 
 
+# ---------- uptime-days (redesign round 4) ---------------------------------
+def _seed_day(db, project_id, day_offset, results):
+    # One check per result on the UTC calendar day `day_offset` days
+    # ago (0 = today), at noon so no timezone edge can move the day.
+    now = utcnow_naive()
+    day = (now - timedelta(days=day_offset)).date()
+    from datetime import datetime, time as dtime
+    at = datetime.combine(day, dtime(12, 0))
+    for result in results:
+        db.add(Check(project_id=project_id, result=result,
+                     response_ms=100, checked_at=at))
+    db.commit()
+
+
+def test_uptime_days_groups_by_day(db):
+    user = _make_user(db)
+    proj = _make_project(db, user.id)
+    _seed_day(db, proj.id, 2, ["up", "up", "down"])   # partial
+    _seed_day(db, proj.id, 1, ["up", "slow"])         # up
+    _seed_day(db, proj.id, 0, ["down"])               # down
+    got = poller.uptime_days(db, proj.id, 3)
+    assert [g["status"] for g in got] == ["partial", "up", "down"]
+    assert got[0]["checks"] == 3 and got[0]["up"] == 2 and got[0]["down"] == 1
+    assert got[1]["checks"] == 2 and got[2]["checks"] == 1
+    assert got[2]["date"] == utcnow_naive().date().isoformat()
+
+
+def test_uptime_days_empty_is_none_not_green(db):
+    user = _make_user(db)
+    proj = _make_project(db, user.id)
+    got = poller.uptime_days(db, proj.id, 3)
+    assert len(got) == 3
+    assert all(g["status"] == "none" and g["checks"] == 0 for g in got)
+
+
+def test_uptime_days_endpoint(client, db):
+    # Same pattern as test_batch3: register + login, create the
+    # project through the API (so it belongs to the logged-in user),
+    # seed checks directly, then read the endpoint.
+    from conftest import login
+    register_and_verify(client, EMAIL, "pw123456")
+    r = login(client, EMAIL, "pw123456")
+    assert r.status_code == 200, r.text
+    r = client.post("/api/v1/projects",
+                    json={"name": "P", "type": "website",
+                          "live_url": "https://example.com",
+                          "health_url": "https://example.com",
+                          "check_interval_minutes": 5, "tier": "free"},
+                    headers=mut_headers(client))
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    _seed_day(db, pid, 1, ["up", "down"])
+    res = client.get(f"/api/v1/projects/{pid}/uptime-days?days=2")
+    assert res.status_code == 200, res.text
+    got = res.json()
+    assert len(got) == 2
+    # Oldest first: yesterday is the seeded partial day, today has
+    # no checks yet.
+    assert got[0]["status"] == "partial" and got[0]["checks"] == 2
+    assert got[1]["status"] == "none" and got[1]["checks"] == 0
+    # Someone else's project is a 404, not a leak.
+    other = _make_user(db, "other@example.com")
+    other_proj = _make_project(db, other.id, name="Q")
+    res = client.get(f"/api/v1/projects/{other_proj.id}/uptime-days?days=2")
+    assert res.status_code == 404
+
+
 # ---------- API endpoints ---------------------------------------------------
 def _api_project(client):
     register_and_verify(client, EMAIL)

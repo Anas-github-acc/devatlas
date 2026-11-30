@@ -1027,6 +1027,18 @@ def project_uptime(project_id: int, hours: int = 24,
     return poller.uptime(db, project_id, hours)
 
 
+@app.get(f"{V1}/projects/{{project_id}}/uptime-days")
+def project_uptime_days(project_id: int, days: int = 90,
+                        user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Per-day uptime for the last `days` calendar days (clamped
+    1-90), oldest first, from real check rows. Days with no checks
+    are status "none" — never faked green."""
+    _get_project_or_404(db, user.id, project_id)
+    days = max(1, min(90, days))
+    return poller.uptime_days(db, project_id, days)
+
+
 @app.post(f"{V1}/projects/{{project_id}}/check-now")
 async def project_check_now(project_id: int,
                             user: User = Depends(get_current_user),
