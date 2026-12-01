@@ -1,14 +1,22 @@
-/* App shell (redesign round 2) — a proper admin-dashboard shell:
- * a fixed left sidebar on desktop (logo, nav, owner + Sign out at
- * the bottom), collapsing to the existing top header on mobile.
- * Nav icons are plain inline SVG strokes, never emoji. Projects and
- * Incidents point at honest "coming in Batch 6 / Batch 4" pages —
- * never a dead link that pretends to work. */
+/* App shell (redesign round 2, round 6: collapsible sidebar + NavUser)
+ * — a proper admin-dashboard shell: a fixed left sidebar on desktop
+ * (logo, nav, search, owner + Sign out at the bottom), collapsing to
+ * the existing top header on mobile. Nav icons are plain inline SVG
+ * strokes, never emoji. Projects and Incidents point at honest pages
+ * — Projects is a real table since round 6; Incidents is still the
+ * "coming in Batch 4" page, never a dead link that pretends to work.
+ * Round 6: the sidebar collapses to a 64px icon rail (the choice
+ * persists in localStorage) and the footer is a NavUser — an initials
+ * avatar (no photo from Khalid yet), the owner email, and Sign out. */
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { useAuth } from "../lib/auth.tsx";
+import CommandPalette from "./CommandPalette.tsx";
 
-function sidebarNavClass({ isActive }: { isActive: boolean }) {
+function sidebarNavClass({ isActive }: { isActive: boolean }, collapsed: boolean) {
   return `flex items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm ${
+    collapsed ? "justify-center px-2" : ""
+  } ${
     isActive
       ? "border-accent bg-indigo-400/10 font-medium text-indigo-300"
       : "border-transparent text-muted hover:bg-panel-2 hover:text-ink"
@@ -59,61 +67,196 @@ function IconGear() {
   );
 }
 
+function IconSearch() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <circle cx="7" cy="7" r="5" />
+      <path d="m11 11 3.5 3.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconCollapse({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      {collapsed ? (
+        <path d="M6 3.5 10.5 8 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
+      ) : (
+        <path d="M10 3.5 5.5 8 10 12.5" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
+function IconSignOut() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <path d="M6 2.5h-2.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6" strokeLinecap="round" />
+      <path d="M10.5 11.5 13.5 8l-3-3.5M13.5 8h-8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/* Initials avatar — the NavUser footer. Khalid has not given a photo
+ * yet, so the avatar is his initial (never an invented or fetched
+ * picture); the photo swaps in here when he sends one. */
+function Avatar({ email, size }: { email?: string; size: "md" | "sm" }) {
+  const initial = (email?.trim().charAt(0) ?? "?").toUpperCase() || "?";
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-accent-ink ${
+        size === "md" ? "h-8 w-8 text-sm" : "h-7 w-7 text-xs"
+      }`}
+      aria-hidden="true"
+    >
+      {initial}
+    </span>
+  );
+}
+
 export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [collapsed, setCollapsed] = useState(
+    () =>
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("devatlas-sidebar-collapsed") === "1",
+  );
+
+  const toggleCollapsed = () => {
+    setCollapsed((v) => {
+      localStorage.setItem("devatlas-sidebar-collapsed", v ? "0" : "1");
+      return !v;
+    });
+  };
+
+  const openPalette = () => {
+    window.dispatchEvent(new Event("devatlas:open-palette"));
+  };
 
   const handleLogout = async () => {
     await logout();
     navigate("/auth/login");
   };
 
+  const navItems = [
+    { to: "/", label: "Overview", end: true, icon: <IconGrid /> },
+    { to: "/projects", label: "Projects", end: false, icon: <IconFolder /> },
+    { to: "/incidents", label: "Incidents", end: false, icon: <IconAlert /> },
+    { to: "/settings", label: "Settings", end: false, icon: <IconGear /> },
+  ];
+
   return (
-    <div className="min-h-screen bg-navy text-ink lg:pl-64">
+    <div className={`min-h-screen bg-navy text-ink ${collapsed ? "lg:pl-16" : "lg:pl-64"}`}>
       {/* Desktop left sidebar — the advanced-dashboard shell Khalid
           asked for ("left side bar koi"). Hidden below lg. Round 5:
           the sidebar is the app background itself with a 1px border
           edge (the round-4 darker #010409 is gone — the audit found
-          two near-black bases fighting). */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-app lg:flex">
-        <Link to="/" className="flex items-center gap-2 px-5 pt-5 pb-4">
+          two near-black bases fighting). Round 6: collapsible to a
+          64px icon rail + NavUser footer with an initials avatar. */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-app lg:flex ${
+          collapsed ? "w-16" : "w-64"
+        }`}
+      >
+        <Link
+          to="/"
+          className={`flex items-center gap-2 px-5 pt-5 pb-4 ${
+            collapsed ? "justify-center px-0" : ""
+          }`}
+          title={collapsed ? "DevAtlas" : undefined}
+        >
           <img src="/logo.svg" alt="DevAtlas logo" className="h-9 w-9" />
-          <span className="text-lg font-semibold tracking-tight text-ink">
-            DevAtlas
-          </span>
+          {collapsed ? null : (
+            <span className="text-lg font-semibold tracking-tight text-ink">
+              DevAtlas
+            </span>
+          )}
         </Link>
         <nav className="flex flex-col gap-1 px-3" aria-label="Main">
-          <NavLink to="/" end className={sidebarNavClass}>
-            <IconGrid />
-            Overview
-          </NavLink>
-          <NavLink to="/projects" className={sidebarNavClass}>
-            <IconFolder />
-            Projects
-          </NavLink>
-          <NavLink to="/incidents" className={sidebarNavClass}>
-            <IconAlert />
-            Incidents
-          </NavLink>
-          <NavLink to="/settings" className={sidebarNavClass}>
-            <IconGear />
-            Settings
-          </NavLink>
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              title={collapsed ? item.label : undefined}
+              className={(props) => sidebarNavClass(props, collapsed)}
+            >
+              {item.icon}
+              {collapsed ? null : item.label}
+            </NavLink>
+          ))}
         </nav>
-        <div className="mt-auto border-t border-line px-5 py-4">
-          <p
-            className="truncate font-mono text-[11px] text-muted"
-            title={user?.email}
-          >
-            {user?.email}
-          </p>
+        <div className="mt-4 px-3">
           <button
             type="button"
-            onClick={handleLogout}
-            className="mt-3 w-full rounded-md border border-line bg-transparent px-3 py-1.5 text-sm text-ink hover:bg-white/[0.05]"
+            onClick={openPalette}
+            title={collapsed ? "Search (Ctrl+K)" : undefined}
+            className={`flex w-full items-center gap-3 rounded-md border border-line bg-white/[0.03] px-3 py-2 text-sm text-muted hover:bg-white/[0.06] hover:text-ink ${
+              collapsed ? "justify-center px-2" : ""
+            }`}
           >
-            Sign out
+            <IconSearch />
+            {collapsed ? null : (
+              <>
+                <span className="flex-1 text-left">Search</span>
+                <kbd className="rounded border border-line bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                  ⌘K
+                </kbd>
+              </>
+            )}
           </button>
+        </div>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          className={`mt-4 flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted hover:bg-panel-2 hover:text-ink ${
+            collapsed ? "mx-3 justify-center px-2" : "mx-3"
+          }`}
+        >
+          <IconCollapse collapsed={collapsed} />
+          {collapsed ? null : "Collapse sidebar"}
+        </button>
+        {/* NavUser footer — avatar + email + Sign out. */}
+        <div className="mt-auto border-t border-line px-3 py-4">
+          {collapsed ? (
+            <div className="flex flex-col items-center gap-3">
+              <span title={user?.email}>
+                <Avatar email={user?.email} size="sm" />
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded-md border border-line bg-transparent p-2 text-ink hover:bg-white/[0.05]"
+              >
+                <IconSignOut />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 px-2">
+              <Avatar email={user?.email} size="md" />
+              <p
+                className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted"
+                title={user?.email}
+              >
+                {user?.email}
+              </p>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                className="shrink-0 rounded-md border border-line bg-transparent p-2 text-ink hover:bg-white/[0.05]"
+              >
+                <IconSignOut />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -136,6 +279,15 @@ export default function Layout() {
             </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={openPalette}
+              title="Search (Ctrl+K)"
+              aria-label="Search"
+              className="rounded-md border border-line bg-transparent p-2 text-ink hover:bg-white/[0.05]"
+            >
+              <IconSearch />
+            </button>
             <span className="hidden text-sm text-muted sm:block">
               {user?.email}
             </span>
@@ -155,6 +307,7 @@ export default function Layout() {
       <footer className="border-t border-line py-4 text-center text-xs text-muted">
         DevAtlas v1 — monitoring only
       </footer>
+      <CommandPalette />
     </div>
   );
 }

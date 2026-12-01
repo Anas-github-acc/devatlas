@@ -1,10 +1,15 @@
-/* Response-time sparkline (Overview redesign) — a tiny SVG line drawn
+/* Response-time sparkline (redesign round 6) — Recharts AreaChart now,
+ * the same rules as the hand-rolled SVG it replaces: a tiny line drawn
  * from REAL check rows (Batch 2 checks table, newest first from the
  * API, reversed here to chronological order). Only checks that
  * actually measured a response are plotted; down checks carry no
  * response_ms and are skipped, never invented. Fewer than 2 measured
  * points = the honest "Not enough history yet" state, never a fake
- * line. Flat solid fill at low opacity — no gradients anywhere. */
+ * line. Flat solid fill at low opacity — no gradients anywhere.
+ * The line colour is the project's CURRENT status, never always-green
+ * (round 5). Animation is off — ten sparklines animating on every
+ * Overview mount would be motion noise, not information. */
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { CheckRow } from "../lib/client.ts";
 
 export type SparkTone = "live" | "warning" | "down" | "muted";
@@ -19,9 +24,20 @@ const TONE_COLOR: Record<SparkTone, string> = {
   muted: "var(--color-idle)",
 };
 
-const W = 120;
-const H = 36;
-const PAD = 2;
+function SparkTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: { ms: number } }>;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  return (
+    <div className="rounded border border-line bg-raised px-2 py-1 font-mono text-[11px] text-ink shadow-lg">
+      {payload[0].payload.ms} ms
+    </div>
+  );
+}
 
 export default function Sparkline({
   checks,
@@ -40,41 +56,36 @@ export default function Sparkline({
   }
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const span = max - min || 1;
-  const stepX = (W - PAD * 2) / (values.length - 1);
-  const points = values.map((v, i) => {
-    const x = PAD + i * stepX;
-    const y = H - PAD - ((v - min) / span) * (H - PAD * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
   const color = TONE_COLOR[tone];
-  const area = `0,${H} ${points.join(" ")} ${W},${H}`;
+  const data = values.map((ms, i) => ({ i, ms }));
   return (
     <div>
       <p className="mb-1 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
         Response — last {values.length} checks
       </p>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
+      <div
         className="h-9 w-full"
         role="img"
         aria-label={`Response history from ${values[0]} ms to ${values[values.length - 1]} ms`}
-        preserveAspectRatio="none"
       >
-        <polygon
-          points={area}
-          style={{ fill: color }}
-          fillOpacity={0.1}
-        />
-        <polyline
-          points={points.join(" ")}
-          fill="none"
-          style={{ stroke: color }}
-          strokeWidth={1.5}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </svg>
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={data} margin={{ top: 2, right: 2, bottom: 2, left: 2 }}>
+            <XAxis dataKey="i" hide />
+            <YAxis domain={[min - 1, max + 1]} hide />
+            <Tooltip content={<SparkTooltip />} cursor={{ stroke: color, strokeOpacity: 0.3 }} />
+            <Area
+              type="monotone"
+              dataKey="ms"
+              stroke={color}
+              strokeWidth={1.5}
+              fill={color}
+              fillOpacity={0.1}
+              dot={false}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 }

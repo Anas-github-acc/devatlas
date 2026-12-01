@@ -303,6 +303,15 @@ export const authApi = {
 /* Project endpoints                                                   */
 /* ------------------------------------------------------------------ */
 
+/* Round 6: the Analytics trend chart fetches check rows inside a
+ * window. `since` is an ISO 8601 timestamp; the backend filters
+ * checked_at >= since and 422s on an unparseable value. */
+function buildChecksUrl(id: number, limit: number, since?: string): string {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (since) params.set("since", since);
+  return `/api/v1/projects/${id}/checks?${params.toString()}`;
+}
+
 export const projectsApi = {
   list: (includeArchived = false) =>
     api<Project[]>(
@@ -322,8 +331,8 @@ export const projectsApi = {
     api<UptimeDay[]>(`/api/v1/projects/${id}/uptime-days?days=${days}`),
   status: (id: number) =>
     api<ProjectStatus>(`/api/v1/projects/${id}/status`),
-  checks: (id: number, limit = 5) =>
-    api<CheckRow[]>(`/api/v1/projects/${id}/checks?limit=${limit}`),
+  checks: (id: number, limit = 5, since?: string) =>
+    api<CheckRow[]>(buildChecksUrl(id, limit, since)),
   checkNow: (id: number) =>
     api<{ ok: boolean; detail?: string; check: CheckRow | null }>(
       `/api/v1/projects/${id}/check-now`,

@@ -5,6 +5,7 @@ import AuthPage from "./pages/AuthPage.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import Overview from "./pages/Overview.tsx";
 import ProjectDetail from "./pages/ProjectDetail.tsx";
+import Projects from "./pages/Projects.tsx";
 import ProjectForm from "./pages/ProjectForm.tsx";
 import Settings from "./pages/Settings.tsx";
 import Soon from "./pages/Soon.tsx";
@@ -77,7 +78,7 @@ export default function App() {
             }
           >
             <Route index element={<Overview />} />
-            <Route path="projects" element={<Soon kind="projects" />} />
+            <Route path="projects" element={<Projects />} />
             <Route path="incidents" element={<Soon kind="incidents" />} />
             <Route path="projects/new" element={<ProjectForm />} />
             <Route path="projects/:id" element={<ProjectDetail />} />

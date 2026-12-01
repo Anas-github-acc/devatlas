@@ -2,16 +2,11 @@
  * (redesign round 2 sidebar). A sidebar link must never pretend to
  * work: each page says plainly what it will be and which batch
  * builds it, and links back to the Overview where the data already
- * lives. */
+ * lives. Round 6: Projects left this list — it is a real table now. */
 import { Link } from "react-router-dom";
 import { buttonPrimary } from "../components/ui.tsx";
 
 const COPY = {
-  projects: {
-    title: "Projects",
-    body: "The full projects list — search, filter and per-project detail with the response-time graph — lands in Batch 6. Every project already lives on the Overview, with live status, uptime and sparklines.",
-    batch: "Batch 6",
-  },
   incidents: {
     title: "Incidents",
     body: "Incidents open automatically when a project goes down and close when it recovers — with a banner, history and a daily summary. That is Batch 4, the next build after this Overview.",

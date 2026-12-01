@@ -439,3 +439,30 @@ def test_check_now_rate_limited(client, monkeypatch):
             headers=mut_headers(client)).status_code)
     assert statuses.count(200) == 30
     assert statuses[-1] == 429
+
+
+# ---------- checks ?since (redesign round 6) --------------------------------
+def test_checks_since_filters_to_window(client, db):
+    # One old check (> 2 h ago) and one recent check, then ask for
+    # only the recent window: the old row must not come back.
+    register_and_verify(client, EMAIL, "pw123456")
+    r = login(client, EMAIL, "pw123456")
+    assert r.status_code == 200, r.text
+    r = client.post("/api/v1/projects",
+                    json={"name": "P", "type": "website",
+                          "live_url": "https://example.com",
+                          "health_url": "https://example.com",
+                          "check_interval_minutes": 5, "tier": "free"},
+                    headers=mut_headers(client))
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    _seed_checks(db, pid, ["up"], minutes_ago=60 * 3)   # 3 h ago
+    _seed_checks(db, pid, ["up"], minutes_ago=10)      # 10 min ago
+    since = (utcnow_naive() - timedelta(hours=1)).isoformat() + "Z"
+    res = client.get(f"/api/v1/projects/{pid}/checks?since={since}")
+    assert res.status_code == 200, res.text
+    got = res.json()
+    assert len(got) == 1
+    # An unparseable since is a 422, never silently ignored.
+    res = client.get(f"/api/v1/projects/{pid}/checks?since=not-a-date")
+    assert res.status_code == 422

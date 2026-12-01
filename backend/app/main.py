@@ -17,7 +17,7 @@ import re
 import secrets
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -1015,16 +1015,27 @@ def project_status(project_id: int, user: User = Depends(get_current_user),
 
 @app.get(f"{V1}/projects/{{project_id}}/checks")
 def project_checks(project_id: int, limit: int = 50, offset: int = 0,
+                   since: str | None = None,
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
-    """Recent check rows, newest first. limit clamped to 1-100,
-    offset to >= 0."""
+    """Recent check rows, newest first. limit clamped to 1-1000,
+    offset to >= 0. since (ISO 8601) keeps only rows checked at
+    or after it — the Analytics trend chart's window. An
+    unparseable since is a 422, never silently ignored."""
     _get_project_or_404(db, user.id, project_id)
-    limit = max(1, min(100, limit))
+    limit = max(1, min(1000, limit))
     offset = max(0, offset)
-    rows = (db.query(Check)
-            .filter_by(project_id=project_id)
-            .order_by(Check.checked_at.desc(), Check.id.desc())
+    query = db.query(Check).filter_by(project_id=project_id)
+    if since is not None:
+        try:
+            since_dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                "since must be ISO 8601")
+        if since_dt.tzinfo is not None:
+            since_dt = since_dt.astimezone(timezone.utc).replace(tzinfo=None)
+        query = query.filter(Check.checked_at >= since_dt)
+    rows = (query.order_by(Check.checked_at.desc(), Check.id.desc())
             .offset(offset).limit(limit).all())
     return [_check_out(c) for c in rows]
 
