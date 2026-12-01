@@ -18,22 +18,32 @@
  *
  * The dashboard keeps its round-5 indigo/slate system — this file is
  * scoped to the auth pages only (.auth-page and below).
+ *
+ * Dark re-skin (2026-12-01, Khalid's call): same layout, copy and
+ * structure, palette remapped onto the dashboard's dark slate +
+ * indigo (gold stays the brand accent on dark). All animations —
+ * the 0.95s diagonal curtain, the 0.45s/0.55s panel transitions,
+ * auth-panel-in 0.3s, floating labels, button hover — are
+ * UNCHANGED by this pass.
  */
 
 .auth-page {
-  --porcelain: #fdfcf9;
-  --alabaster: #f8f7f4;
-  --emerald-950: #022c22;
-  --emerald-900: #064e3b;
+  --porcelain: #0f172a;
+  --alabaster: #020617;
+  --emerald-950: #01150f;
+  --emerald-900: #022c22;
   --emerald-800: #065f46;
   --emerald-700: #047857;
   --gold-light: #f6e6b4;
   --gold-mid: #d4af37;
   --gold-deep: #a87f24;
-  --ink: #0f2922;
-  --muted: #526861;
+  --ink: #f8fafc;
+  --muted: #94a3b8;
   --ease-spring: cubic-bezier(0.77, 0, 0.175, 1);
+  --accent: #828fff;
+  --accent-deep: #5e6ad2;
 
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -41,8 +51,11 @@
   padding: 24px 16px;
   background-color: var(--alabaster);
   background-image:
-    radial-gradient(circle at 18% 20%, rgba(212, 175, 55, 0.09), transparent 48%),
-    radial-gradient(circle at 82% 80%, rgba(6, 78, 59, 0.08), transparent 48%);
+    radial-gradient(circle at 18% 20%, rgba(212, 175, 55, 0.1), transparent 48%),
+    radial-gradient(circle at 82% 80%, rgba(6, 95, 70, 0.16), transparent 48%),
+    radial-gradient(circle at 85% 8%, rgba(94, 106, 210, 0.1), transparent 42%),
+    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: auto, auto, auto, 28px 28px;
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--ink);
   overflow-x: hidden;
@@ -69,8 +82,8 @@
     rgba(246, 230, 180, 0.78) 100%
   );
   box-shadow:
-    0 28px 64px -20px rgba(2, 44, 34, 0.28),
-    0 10px 28px -12px rgba(168, 127, 36, 0.16);
+    0 28px 64px -20px rgba(0, 0, 0, 0.6),
+    0 10px 28px -12px rgba(212, 175, 55, 0.14);
 }
 
 .border-shell.narrow {
@@ -83,7 +96,7 @@
   height: 510px;
   background: var(--porcelain);
   border-radius: 20.5px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   overflow: hidden;
   isolation: isolate;
 }
@@ -264,7 +277,7 @@
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: var(--emerald-950);
+  color: var(--gold-light);
 }
 
 /* ---- Typography (original) ---- */
@@ -274,7 +287,7 @@
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.02em;
-  color: var(--emerald-950);
+  color: var(--ink);
   margin: 0 0 22px;
 }
 
@@ -376,7 +389,7 @@
   height: 100%;
   background: transparent;
   border: none;
-  border-bottom: 1.5px solid rgba(6, 78, 59, 0.24);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.16);
   border-radius: 0;
   padding: 14px 36px 4px 0;
   font-family: inherit;
@@ -389,7 +402,7 @@
 
 .auth-input:focus,
 .auth-input:not(:placeholder-shown) {
-  border-bottom-color: var(--emerald-700);
+  border-bottom-color: var(--accent);
 }
 
 .floating-label {
@@ -414,7 +427,7 @@
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--emerald-700);
+  color: var(--accent);
 }
 
 .btn-submit {
@@ -437,7 +450,7 @@
   letter-spacing: 0.06em;
   cursor: pointer;
   overflow: hidden;
-  box-shadow: 0 10px 24px -10px rgba(2, 44, 34, 0.55);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.55);
   transition:
     transform 0.25s ease,
     box-shadow 0.25s ease,
@@ -457,7 +470,7 @@
   transform: translateY(-1px);
   border-color: var(--gold-light);
   box-shadow:
-    0 14px 28px -10px rgba(2, 44, 34, 0.65),
+    0 14px 28px -10px rgba(0, 0, 0, 0.65),
     0 0 16px rgba(212, 175, 55, 0.28);
 }
 
@@ -499,14 +512,14 @@
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 700;
-  color: var(--emerald-700);
+  color: var(--accent);
   text-decoration: none;
   border-bottom: 1.5px solid transparent;
   transition: color 0.25s ease, border-color 0.25s ease;
 }
 
 .switch-link:hover {
-  color: var(--gold-deep);
+  color: var(--gold-light);
   border-bottom-color: var(--gold-mid);
 }
 
@@ -514,9 +527,9 @@
  * use quiet tints that fit the palette (red tint for errors, emerald
  * tint for notes). */
 .auth-error {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
   border-radius: 8px;
   padding: 8px 12px;
   font-size: 13.5px;
@@ -524,13 +537,55 @@
 }
 
 .auth-note {
-  background: rgba(4, 120, 87, 0.08);
-  border: 1px solid rgba(4, 120, 87, 0.25);
-  color: #065f46;
+  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
   border-radius: 8px;
   padding: 8px 12px;
   font-size: 13.5px;
   margin: 0 0 4px;
+}
+
+/* ---- Side fill (dark re-skin) ----
+ * The 840px card floats in empty background on desktop. A faint
+ * dot grid + richer glows texture the sides; a small wordmark
+ * top-left and a one-line footnote bottom-center anchor the page.
+ * The card itself is untouched. Hidden on mobile, where the card
+ * fills the width. */
+.auth-corner {
+  position: absolute;
+  top: 26px;
+  left: 30px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  opacity: 0.85;
+  z-index: 1;
+}
+
+.auth-corner-logo {
+  height: 26px;
+  width: 26px;
+}
+
+.auth-corner-name {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--gold-light);
+}
+
+.auth-footnote {
+  position: absolute;
+  bottom: 22px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: #64748b;
 }
 
 /* ---- Responsive (original) ---- */
@@ -586,6 +641,11 @@
 
   .auth-card-simple {
     padding: 40px 28px 34px;
+  }
+
+  .auth-corner,
+  .auth-footnote {
+    display: none;
   }
 }
 

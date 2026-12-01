@@ -5,6 +5,12 @@
  * keeps it mounted across the switch and the curtain animation plays.
  * All auth calls are the same ones the old Login/Register pages used —
  * only the markup/styling changed, no backend or auth-logic change.
+ *
+ * Dark re-skin (2026-12-01): same layout/copy/structure, palette
+ * remapped onto the dashboard's dark slate + indigo; the corner
+ * wordmark + footnote fill the empty desktop sides. Animations
+ * (curtain 0.95s, panel transitions, floating labels, button
+ * hover) are UNCHANGED.
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -201,6 +207,10 @@ export default function AuthPage() {
 
   return (
     <div className="auth-page">
+      <div className="auth-corner" aria-hidden="true">
+        <img src="/logo.svg" alt="" className="auth-corner-logo" />
+        <span className="auth-corner-name">DevAtlas</span>
+      </div>
       <div className="border-shell">
         <div className={`auth-card${mode === "register" ? " active" : ""}`}>
           <div className="curved-shape" aria-hidden="true" />
@@ -487,6 +497,7 @@ export default function AuthPage() {
           </div>
         </div>
       </div>
+      <p className="auth-footnote">Mission control for all your projects</p>
     </div>
   );
 }
