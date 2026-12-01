@@ -134,6 +134,23 @@ body {
   border-left: 3px solid var(--color-down);
 }
 
+/* Round 7: cards brighten on hover — a quiet modern cue. .glass
+ * brightens its hairline; .glass-down must keep its red left edge,
+ * so it lifts its background one step instead of touching the
+ * border. Transition is border/background only, never layout. */
+.glass,
+.glass-down {
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+.glass:hover {
+  border-color: rgb(255 255 255 / 0.15);
+}
+.glass-down:hover {
+  background-color: #131e33;
+}
+
 /* ---- Motion foundation (Batch 1) ----
  * GPU-cheap motion only: transform + opacity (+ blur for reveals).
  * No layout-affecting animation, no three.js / WebGL (Rung's hero

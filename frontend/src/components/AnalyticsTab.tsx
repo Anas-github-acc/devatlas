@@ -241,7 +241,10 @@ export default function AnalyticsTab({
         ) : (
           <div className="mt-4 h-[220px]">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trend} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+              {/* Round 7: right margin 24 (was 8) — with only two
+                  buckets the last X tick ("1 Dec") sat on the chart's
+                  right edge and its centered label clipped to "1 De". */}
+              <AreaChart data={trend} margin={{ top: 4, right: 24, bottom: 0, left: 0 }}>
                 <CartesianGrid
                   stroke="rgba(255,255,255,0.06)"
                   vertical={false}

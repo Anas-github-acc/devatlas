@@ -139,11 +139,26 @@ export default function Layout() {
     navigate("/auth/login");
   };
 
-  const navItems = [
-    { to: "/", label: "Overview", end: true, icon: <IconGrid /> },
-    { to: "/projects", label: "Projects", end: false, icon: <IconFolder /> },
-    { to: "/incidents", label: "Incidents", end: false, icon: <IconAlert /> },
-    { to: "/settings", label: "Settings", end: false, icon: <IconGear /> },
+  /* Round 7: Monitor / Manage section labels — the deep-think kept
+   * 4 items (Activity and Deploys were considered and rejected: no
+   * event model exists, the rail already covers latest activity, 0
+   * deploy rows), so the labels make the four read organised instead
+   * of sparse. Hidden on the collapsed rail (icons only). */
+  const navSections = [
+    {
+      label: "Monitor",
+      items: [
+        { to: "/", label: "Overview", end: true, icon: <IconGrid /> },
+        { to: "/projects", label: "Projects", end: false, icon: <IconFolder /> },
+        { to: "/incidents", label: "Incidents", end: false, icon: <IconAlert /> },
+      ],
+    },
+    {
+      label: "Manage",
+      items: [
+        { to: "/settings", label: "Settings", end: false, icon: <IconGear /> },
+      ],
+    },
   ];
 
   return (
@@ -174,17 +189,26 @@ export default function Layout() {
           )}
         </Link>
         <nav className="flex flex-col gap-1 px-3" aria-label="Main">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              title={collapsed ? item.label : undefined}
-              className={(props) => sidebarNavClass(props, collapsed)}
-            >
-              {item.icon}
-              {collapsed ? null : item.label}
-            </NavLink>
+          {navSections.map((section) => (
+            <div key={section.label}>
+              {collapsed ? null : (
+                <p className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+                  {section.label}
+                </p>
+              )}
+              {section.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  title={collapsed ? item.label : undefined}
+                  className={(props) => sidebarNavClass(props, collapsed)}
+                >
+                  {item.icon}
+                  {collapsed ? null : item.label}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="mt-4 px-3">

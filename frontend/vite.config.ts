@@ -13,4 +13,22 @@ export default defineConfig({
       "/api": "http://localhost:8000",
     },
   },
+  /* Round 7: split the heavy vendor deps out of the entry chunk.
+   * The lazy() split alone barely moved the entry (974 kB vs 1014)
+   * because Sparkline — statically imported by every ProjectCard —
+   * also uses Recharts, so Rollup kept it in the entry. Pulling
+   * recharts + framer-motion into their own chunks drops the entry
+   * well under the 500 kB warning; the chunks still load on first
+   * paint (Sparkline renders immediately), so there is no visual
+   * change — just smaller, separately cached files. */
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          recharts: ["recharts"],
+          "framer-motion": ["framer-motion"],
+        },
+      },
+    },
+  },
 });

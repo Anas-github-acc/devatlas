@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -13,11 +13,23 @@ import { displayStatus, formatRelative, formatResponseMs } from "../lib/status.t
 import ProjectCard from "../components/ProjectCard.tsx";
 import ProjectModal from "../components/ProjectModal.tsx";
 import ActivityFeed from "../components/ActivityFeed.tsx";
-import AnalyticsTab from "../components/AnalyticsTab.tsx";
+import {
+  NeedsAttentionList,
+  NotMonitoredList,
+} from "../components/OverviewLists.tsx";
 import CountUp from "../components/CountUp.tsx";
-import ResponseBarChart from "../components/ResponseBarChart.tsx";
 import StatusMixBar from "../components/StatusMixBar.tsx";
 import { ErrorBox, buttonPrimary, buttonSecondary } from "../components/ui.tsx";
+
+/* Round 7: the two Recharts components are lazy — the entry bundle
+ * no longer carries Recharts. ResponseBarChart renders on the
+ * Overview tab, so its chunk loads right after mount (behind the
+ * skeleton below); AnalyticsTab's chunk loads only when the tab is
+ * opened. If the split ever flakes in screenshots, revert this. */
+const AnalyticsTab = lazy(() => import("../components/AnalyticsTab.tsx"));
+const ResponseBarChart = lazy(
+  () => import("../components/ResponseBarChart.tsx"),
+);
 
 /* Stagger container — cards fan in on a curved arc (FleetFlow reel
  * style: the arc comes from each card's rotateY in cardVariants) and
@@ -68,77 +80,152 @@ type Tab = "overview" | "analytics";
 type PeriodDays = 7 | 30 | 90;
 const PERIODS: PeriodDays[] = [7, 30, 90];
 
-/* KPI tile icons (round 6, square-ui style icon tile) — plain inline
- * SVG strokes, never emoji. */
-function IconCheck() {
+/* KPI mini-visuals (round 7, HRM anatomy) — one small real-data
+ * visual per tile, in the icon slot the round-6 icon tile held. The
+ * label already carries the meaning, and the visual carries more
+ * information than the icon did. All inline SVG, no new deps.
+ * - Live: a ring of the average 24h uptime (the number the old badge
+ *   carried — the badge is dropped for Live, the ring carries it).
+ * - Slow / Down: mini bars of the per-project values behind the
+ *   count (response ms / consecutive failures), max 5 bars.
+ * - Unverified / No live URL / Local only: a 10-dot grid, filled =
+ *   the tile's count (one family visual for the three grey tiles). */
+function UptimeRing({ pct }: { pct: number | null }) {
+  const r = 14;
+  const c = 2 * Math.PI * r;
+  const frac = pct === null ? 0 : Math.max(0, Math.min(1, pct / 100));
   return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <path d="m3 8.5 3.2 3L13 4.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function IconClock() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <circle cx="8" cy="8" r="6.5" />
-      <path d="M8 4.5V8l2.5 1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-function IconAlert() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <path d="M8 1.5 15 13.5H1L8 1.5Z" strokeLinejoin="round" />
-      <path d="M8 6v3.5" strokeLinecap="round" />
-      <circle cx="8" cy="11.8" r="0.4" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-function IconQuestion() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <path d="M6.2 6a2 2 0 1 1 2.8 1.9c-.7.3-1 .8-1 1.6" strokeLinecap="round" />
-      <circle cx="8" cy="12.2" r="0.4" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-function IconLink() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <path d="M6.5 9.5a3 3 0 0 0 4.2 0l1.8-1.8a3 3 0 0 0-4.2-4.2l-1 1" strokeLinecap="round" />
-      <path d="M9.5 6.5a3 3 0 0 0-4.2 0L3.5 8.3a3 3 0 0 0 4.2 4.2l1-1" strokeLinecap="round" />
-    </svg>
-  );
-}
-function IconLaptop() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
-      <rect x="2.5" y="3" width="11" height="8" rx="1" />
-      <path d="M1.5 13.5h13" strokeLinecap="round" />
-    </svg>
+    <span
+      className="flex h-8 w-8 shrink-0 items-center justify-center"
+      role="img"
+      aria-label={
+        pct === null
+          ? "Average 24h uptime unknown"
+          : `Average 24h uptime ${pct.toFixed(1)}%`
+      }
+    >
+      <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden="true">
+        <circle
+          cx="16"
+          cy="16"
+          r={r}
+          fill="none"
+          stroke="rgba(255,255,255,0.1)"
+          strokeWidth="3"
+        />
+        <circle
+          cx="16"
+          cy="16"
+          r={r}
+          fill="none"
+          stroke="#34d399"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray={`${frac * c} ${c}`}
+          transform="rotate(-90 16 16)"
+        />
+        <text
+          x="16"
+          y="19.5"
+          textAnchor="middle"
+          fill="#cbd5e1"
+          fontSize="8.5"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {pct === null ? "–" : `${Math.round(pct)}%`}
+        </text>
+      </svg>
+    </span>
   );
 }
 
-/* KPI tile (round 6) — count-up number + icon tile, micro-label, and
- * a designed footer: the context line plus an outline badge carrying
- * one more real number (avg 24h uptime, slowest response, worst
- * failures). No delta badge: a vs-previous-period comparison is not
- * computable from the current payload, and it is never faked — that
- * waits for Batch 6's historical summaries. */
+function ValueBars({
+  values,
+  tone,
+  thresholdMs,
+  label,
+}: {
+  values: number[];
+  tone: string;
+  thresholdMs?: number;
+  label: string;
+}) {
+  const shown = [...values].sort((a, b) => b - a).slice(0, 5);
+  const max = shown.length > 0 ? Math.max(...shown) : 0;
+  return (
+    <span
+      className="relative flex h-8 shrink-0 items-end gap-[3px]"
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {thresholdMs !== undefined && max > thresholdMs ? (
+        <span
+          className="absolute left-0 h-px w-full bg-white/30"
+          style={{ bottom: `${(thresholdMs / max) * 28}px` }}
+          aria-hidden="true"
+        />
+      ) : null}
+      {shown.map((v, i) => (
+        <span
+          key={i}
+          className={`w-[5px] rounded-sm ${tone}`}
+          style={{ height: `${Math.max(3, Math.round((v / max) * 28))}px` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+function DotGrid({
+  filled,
+  total,
+  label,
+}: {
+  filled: number;
+  total: number;
+  label: string;
+}) {
+  const cells = Array.from({ length: Math.max(total, 1) }, (_, i) => i);
+  return (
+    <span
+      className="grid shrink-0 grid-cols-5 gap-[3px]"
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {cells.map((i) => (
+        <span
+          key={i}
+          className={`h-[6px] w-[6px] rounded-full ${
+            i < filled ? "bg-slate-300" : "bg-white/10"
+          }`}
+        />
+      ))}
+    </span>
+  );
+}
+
+/* KPI tile (round 6: count-up number + designed footer with an
+ * outline badge carrying one more real number. Round 7: the icon
+ * tile is replaced by the mini-visual above. No delta badge: a
+ * vs-previous-period comparison is not computable from the current
+ * payload, and it is never faked — that waits for Batch 6's
+ * historical summaries. */
 function KpiTile({
   value,
   label,
   context,
   badge,
   tone,
-  icon,
+  visual,
 }: {
   value: number;
   label: string;
   context: string;
   badge?: string | null;
   tone: string;
-  icon: React.ReactNode;
+  visual: React.ReactNode;
 }) {
   return (
     <div className="glass rounded-xl p-4">
@@ -146,14 +233,18 @@ function KpiTile({
         <p className={`tnum text-[32px] font-semibold leading-none ${tone}`}>
           <CountUp value={value} />
         </p>
-        <span className="rounded-md bg-panel-2 p-2 text-muted" aria-hidden="true">
-          {icon}
-        </span>
+        {visual}
       </div>
       <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
         {label}
       </p>
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-2">
+      {/* Round 7: the footer wraps — the Slow/Down badges name a
+          project ("slowest DOVIRA · 4.4 s", "Swift Logistics · 50")
+          and are wider than a narrow tile's inner width, so without
+          wrap they broke out of the card's edge (seen in the round-7
+          screenshots). The grid row stretches, so the band stays
+          uniform when one tile wraps. */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
         <p className="min-w-0 truncate text-xs text-body">{context}</p>
         {badge ? (
           <span className="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-muted">
@@ -295,6 +386,32 @@ export default function Overview() {
     return values.reduce((a, b) => a + b, 0) / values.length;
   }, [data]);
 
+  /* All slow projects' latest responses, for the Slow tile's mini
+   * bars — real measured values, slowest first. */
+  const slowMs = useMemo(() => {
+    const slow =
+      data?.projects.filter(
+        (ps) =>
+          displayStatus(ps).key === "warning" &&
+          ps.latest_check?.response_ms != null,
+      ) ?? [];
+    return slow.map((ps) => ps.latest_check!.response_ms!);
+  }, [data]);
+
+  /* HRM date-range pill: the real range the selected period covers,
+   * client-local day granularity. */
+  const periodRange = useMemo(() => {
+    const end = new Date();
+    const start = new Date(
+      end.getTime() - (periodDays - 1) * 24 * 60 * 60 * 1000,
+    );
+    const fmt = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+    return `${fmt.format(start)} – ${fmt.format(end)}`;
+  }, [periodDays]);
+
   const newestCheck = useMemo(() => {
     if (!data) return null;
     let newest: string | null = null;
@@ -415,6 +532,11 @@ export default function Overview() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <span className="text-xs text-muted">Period</span>
+            {/* Round 7 (HRM): the real date range the selected period
+                covers — never a placeholder. */}
+            <span className="rounded-full border border-line bg-panel-2 px-2.5 py-1 font-mono text-xs text-muted">
+              {periodRange}
+            </span>
             <div
               className="flex items-center gap-1 rounded-md border border-line bg-panel-2 p-0.5"
               role="group"
@@ -448,7 +570,7 @@ export default function Overview() {
             detail page. */}
         {downList.length > 0 ? (
           <section
-            aria-label="Needs attention"
+            aria-label="Attention"
             className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-down-bg px-4 py-2.5"
           >
             <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -501,13 +623,8 @@ export default function Overview() {
                 value={summary.live}
                 label="Live"
                 context={`of ${summary.total} project${summary.total === 1 ? "" : "s"}`}
-                badge={
-                  avgUptime24h !== null
-                    ? `avg 24h uptime ${avgUptime24h.toFixed(1)}%`
-                    : null
-                }
                 tone="text-emerald-400"
-                icon={<IconCheck />}
+                visual={<UptimeRing pct={avgUptime24h} />}
               />
               <KpiTile
                 value={summary.warning}
@@ -523,7 +640,18 @@ export default function Overview() {
                     : null
                 }
                 tone="text-amber-400"
-                icon={<IconClock />}
+                visual={
+                  <ValueBars
+                    values={slowMs}
+                    tone="bg-amber-400"
+                    thresholdMs={data.slow_threshold_ms ?? 2000}
+                    label={`Slow responses: ${[...slowMs]
+                      .sort((a, b) => b - a)
+                      .slice(0, 5)
+                      .map((ms) => formatResponseMs(ms))
+                      .join(", ")}`}
+                  />
+                }
               />
               <KpiTile
                 value={summary.down}
@@ -535,7 +663,15 @@ export default function Overview() {
                     : null
                 }
                 tone="text-red-400"
-                icon={<IconAlert />}
+                visual={
+                  <ValueBars
+                    values={downList.map((ps) => ps.consecutive_failures)}
+                    tone="bg-red-400"
+                    label={`Consecutive failures: ${downList
+                      .map((ps) => ps.consecutive_failures)
+                      .join(", ")}`}
+                  />
+                }
               />
               <KpiTile
                 value={summary.unverified}
@@ -544,7 +680,13 @@ export default function Overview() {
                   summary.unverified === 0 ? "all verified" : "never checked"
                 }
                 tone="text-slate-400"
-                icon={<IconQuestion />}
+                visual={
+                  <DotGrid
+                    filled={summary.unverified}
+                    total={summary.total}
+                    label={`${summary.unverified} of ${summary.total} unverified`}
+                  />
+                }
               />
               <KpiTile
                 value={summary.no_live_url}
@@ -555,7 +697,13 @@ export default function Overview() {
                     : "no URL to check"
                 }
                 tone="text-slate-400"
-                icon={<IconLink />}
+                visual={
+                  <DotGrid
+                    filled={summary.no_live_url}
+                    total={summary.total}
+                    label={`${summary.no_live_url} of ${summary.total} without a live URL`}
+                  />
+                }
               />
               <KpiTile
                 value={summary.local_only}
@@ -566,7 +714,13 @@ export default function Overview() {
                     : "runs on your laptop"
                 }
                 tone="text-slate-400"
-                icon={<IconLaptop />}
+                visual={
+                  <DotGrid
+                    filled={summary.local_only}
+                    total={summary.total}
+                    label={`${summary.local_only} of ${summary.total} local-only`}
+                  />
+                }
               />
             </div>
             {/* Atlas health bar — the same real summary counts as a
@@ -604,10 +758,16 @@ export default function Overview() {
             className="mb-6 grid gap-4 lg:grid-cols-5"
           >
             <div className="glass rounded-xl p-5 lg:col-span-3">
-              <ResponseBarChart
-                projects={data.projects}
-                slowThresholdMs={data.slow_threshold_ms ?? 2000}
-              />
+              <Suspense
+                fallback={
+                  <div className="h-[280px] animate-pulse rounded-lg bg-panel-2" />
+                }
+              >
+                <ResponseBarChart
+                  projects={data.projects}
+                  slowThresholdMs={data.slow_threshold_ms ?? 2000}
+                />
+              </Suspense>
             </div>
             <div className="glass rounded-xl p-5 lg:col-span-2">
               <StatusMixBar summary={summary} />
@@ -622,11 +782,17 @@ export default function Overview() {
             transition={{ duration: 0.4, ease: "easeOut", delay: 0.1 }}
             className="mb-6"
           >
-            <AnalyticsTab
-              data={data}
-              uptimeDays={uptimeDays}
-              periodDays={periodDays}
-            />
+            <Suspense
+              fallback={
+                <div className="h-[220px] animate-pulse rounded-lg bg-panel-2" />
+              }
+            >
+              <AnalyticsTab
+                data={data}
+                uptimeDays={uptimeDays}
+                periodDays={periodDays}
+              />
+            </Suspense>
           </motion.div>
         ) : null}
       </motion.div>
@@ -648,8 +814,8 @@ export default function Overview() {
             ))}
           </div>
           <div className="mb-6 h-[280px] animate-pulse rounded-xl bg-surface" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[0, 1, 2, 3].map((i) => (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
                 className="h-[220px] animate-pulse rounded-xl bg-surface"
@@ -672,8 +838,10 @@ export default function Overview() {
           </Link>
         </div>
       ) : tab === "overview" ? (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          {/* Round 6: hairline-grid treatment for the project cards
+        <>
+          {/* Round 7: the project grid goes full-width (the activity
+              rail moved to the bottom lists row, HRM anatomy) —
+              sm 2-col, lg 3-col. Hairline-grid treatment from round 6
               (shadcndashboard "lyra" style) — 1px hairlines on a
               border-coloured background instead of gaps + borders.
               See .hairline-grid in index.css. */}
@@ -681,7 +849,7 @@ export default function Overview() {
             variants={container}
             initial={reduce ? false : "hidden"}
             animate="show"
-            className="hairline-grid perspective-1000 grid sm:grid-cols-2"
+            className="hairline-grid perspective-1000 grid sm:grid-cols-2 lg:grid-cols-3"
           >
             {sorted.map((ps, i) => (
               <ProjectCard
@@ -694,10 +862,19 @@ export default function Overview() {
               />
             ))}
           </motion.div>
-          <div className="lg:sticky lg:top-6">
+          {/* Round 7: bottom row of three real lists (HRM anatomy) —
+              needs attention, not monitored, recent activity. */}
+          <motion.div
+            initial={reduce ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: "easeOut", delay: 0.2 }}
+            className="mt-6 grid gap-4 lg:grid-cols-3"
+          >
+            <NeedsAttentionList downList={downList} />
+            <NotMonitoredList projects={data.projects} />
             <ActivityFeed items={data.projects} />
-          </div>
-        </div>
+          </motion.div>
+        </>
       ) : null}
 
       <AnimatePresence>

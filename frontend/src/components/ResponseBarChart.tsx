@@ -100,6 +100,12 @@ export default function ResponseBarChart({
 
   const max = measured.length > 0 ? Math.max(...measured.map((r) => r.ms)) : 0;
 
+  /* Round 7 (HRM anatomy): the single slowest project renders at
+   * full accent strength; every other bar stays muted at 55%. The
+   * round-5 rule is kept — only a slow VALUE label is amber. */
+  const slowestId =
+    measured.length > 0 ? measured[measured.length - 1].id : null;
+
   /* The value label is drawn by Recharts' LabelList; the content
    * function receives the row index, so a slow row's label can be
    * amber while every other label stays neutral — the round-5 rule,
@@ -175,7 +181,7 @@ export default function ResponseBarChart({
                   <Cell
                     key={row.id}
                     fill="var(--color-accent)"
-                    fillOpacity={0.55}
+                    fillOpacity={row.id === slowestId ? 1 : 0.55}
                   />
                 ))}
                 <LabelList dataKey="ms" content={renderValueLabel} />
@@ -200,9 +206,9 @@ export default function ResponseBarChart({
         </p>
       ) : null}
       <p className="mt-1 text-xs text-muted">
-        Bars are neutral — only a slow value is amber. Down /
-        never-checked projects never measure a response — shown as
-        “No data”, never invented.
+        Slowest bar is full-strength; the rest are muted. Only a slow
+        value is amber. Down / never-checked projects never measure a
+        response — shown as “No data”, never invented.
       </p>
     </div>
   );
