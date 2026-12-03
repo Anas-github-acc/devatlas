@@ -158,3 +158,75 @@ export function formatUptime(pct: number | null): string {
 export function formatCheck(check: CheckRow): string {
   return `${check.result} · ${formatResponseMs(check.response_ms)} · ${formatRelative(check.checked_at)}`;
 }
+
+/* Incident display language (Batch 4) — same colour discipline as
+ * project status: red only for down, amber only for slow, indigo
+ * only for interaction. Labels always accompany colour. */
+import type { IncidentKind, IncidentStatus } from "./client.ts";
+
+export interface IncidentKindMeta {
+  label: string;
+  /** BoardUI Chip colour for the kind tag. */
+  chip: "rose" | "yellow";
+  /** Classes for the status icon disc. */
+  disc: string;
+  /** Severity bar at the card's left edge. */
+  bar: string;
+  /** Faint severity wash fading in from the left edge. */
+  wash: string;
+}
+
+export const INCIDENT_KIND: Record<IncidentKind, IncidentKindMeta> = {
+  down: {
+    label: "Down",
+    chip: "rose",
+    disc: "bg-notification-error-background text-notification-error-foreground",
+    bar: "bg-state-error-text",
+    wash: "from-state-error-base",
+  },
+  slow: {
+    label: "Slow",
+    chip: "yellow",
+    disc: "bg-state-warning-base text-state-warning-text",
+    bar: "bg-state-warning-text",
+    wash: "from-state-warning-base",
+  },
+};
+
+export const INCIDENT_STATUS_LABEL: Record<IncidentStatus, string> = {
+  open: "Open",
+  acknowledged: "Acknowledged",
+  resolved: "Resolved",
+};
+
+/** "2 h 14 m" / "14 m 05 s" / "45 s" — compact, for tables + stats. */
+export function formatDuration(totalS: number | null): string {
+  if (totalS === null || totalS === undefined) return "—";
+  const s = Math.max(0, Math.floor(totalS));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (d > 0) return `${d} d ${h} h`;
+  if (h > 0) return `${h} h ${String(m).padStart(2, "0")} m`;
+  if (m > 0) return `${m} m ${String(sec).padStart(2, "0")} s`;
+  return `${sec} s`;
+}
+
+/** "2:14:33" — the ticking clock on active incident cards. */
+export function formatDurationClock(totalS: number): string {
+  const s = Math.max(0, Math.floor(totalS));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(sec).padStart(2, "0");
+  if (d > 0) return `${d}d ${h}:${mm}:${ss}`;
+  return `${h}:${mm}:${ss}`;
+}
+
+/** Live duration of an active incident at `nowMs`. */
+export function liveDurationS(startedAtIso: string, nowMs: number): number {
+  return Math.max(0, Math.floor((nowMs - new Date(startedAtIso).getTime()) / 1000));
+}

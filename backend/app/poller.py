@@ -37,6 +37,7 @@ import time
 
 import httpx
 
+from . import incidents
 from .db import SessionLocal
 from .localtime import utcnow_naive
 from .models import Check, Project
@@ -141,6 +142,8 @@ def write_check(db, project: Project, outcome: dict) -> Check:
         checked_at=now,
     )
     db.add(row)
+    db.flush()  # the incident rules query the check stream incl. this row
+    incidents.evaluate(db, project, row)
     if outcome["result"] in RESULTS_UP and not project.verified:
         project.verified = True
         project.verified_note = (

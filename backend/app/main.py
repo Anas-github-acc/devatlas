@@ -19,14 +19,14 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import audit, mailer, poller, ratelimit, totp
+from . import audit, incidents, mailer, poller, ratelimit, totp
 from .auth import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
@@ -69,6 +69,7 @@ from .models import (
     BackupCode,
     Check,
     EmailVerification,
+    Incident,
     PasswordResetToken,
     Project,
     RefreshToken,
@@ -997,6 +998,34 @@ def _check_out(c: Check) -> dict:
     }
 
 
+def _incident_out(inc: Incident, project: Project,
+                  current_result: str | None = None) -> dict:
+    """Incident wire shape. Active incidents report a live duration
+    (now - started_at); resolved ones report the stored duration.
+    `kind` is the API name for the model's `trigger` column."""
+    if inc.status == "resolved":
+        duration_s = inc.duration_s
+    else:
+        duration_s = max(
+            0, int((utcnow_naive() - inc.started_at).total_seconds()))
+    return {
+        "id": inc.id,
+        "project_id": inc.project_id,
+        "project_name": project.name,
+        "project_slug": project.slug,
+        "kind": inc.trigger,
+        "status": inc.status,
+        "started_at": _iso_utc(inc.started_at),
+        "ended_at": _iso_utc(inc.ended_at),
+        "duration_s": duration_s,
+        "acknowledged_at": _iso_utc(inc.acknowledged_at),
+        "resolution": inc.resolution,
+        "escalated_at": _iso_utc(inc.escalated_at),
+        "summary": inc.summary,
+        "project_current_result": current_result,
+    }
+
+
 @app.get(f"{V1}/projects/{{project_id}}/status")
 def project_status(project_id: int, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
@@ -1080,3 +1109,103 @@ async def project_check_now(project_id: int,
                   "Project has no URL to check")
         return {"ok": False, "detail": detail, "check": None}
     return {"ok": True, "check": _check_out(row)}
+
+
+# ---------- Batch 4: incidents -------------------------------------------
+class ResolveIncidentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str | None = Field(default=None, max_length=500)
+
+
+def _incident_or_404(db: Session, user_id: int,
+                     incident_id: int) -> tuple:
+    found = incidents.get_incident(db, user_id, incident_id)
+    if found is None:
+        raise HTTPException(404, "Incident not found")
+    return found
+
+
+@app.get(f"{V1}/incidents")
+def list_incidents(status_filter: str = Query("all", alias="status"),
+                   project_id: int | None = None,
+                   limit: int = 100,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Owner-scoped incidents: active first, then resolved, newest
+    first in each group. status: all | active | open |
+    acknowledged | resolved."""
+    ratelimit.check_endpoint_allowed("incidents/read", str(user.id))
+    if status_filter not in ("all", "active", "open", "acknowledged",
+                             "resolved"):
+        raise HTTPException(422, "Unknown status filter")
+    if project_id is not None:
+        _get_project_or_404(db, user.id, project_id)
+    limit = max(1, min(200, limit))
+    rows = incidents.list_incidents(db, user.id, status_filter,
+                                    project_id, limit)
+    out = []
+    for inc, project in rows:
+        latest = poller.latest_check(db, project.id)
+        out.append(_incident_out(
+            inc, project, latest.result if latest else None))
+    return {"incidents": out}
+
+
+@app.get(f"{V1}/incidents/summary")
+def incidents_summary(user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Headline counts: sidebar badge + Incidents page stat row."""
+    ratelimit.check_endpoint_allowed("incidents/read", str(user.id))
+    return incidents.summary(db, user.id)
+
+
+@app.get(f"{V1}/incidents/{{incident_id}}")
+def get_incident(incident_id: int,
+                 user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    ratelimit.check_endpoint_allowed("incidents/read", str(user.id))
+    inc, project = _incident_or_404(db, user.id, incident_id)
+    latest = poller.latest_check(db, project.id)
+    body = _incident_out(inc, project, latest.result if latest else None)
+    body["checks"] = [_check_out(c)
+                      for c in incidents.incident_checks(db, inc)]
+    return body
+
+
+@app.post(f"{V1}/incidents/{{incident_id}}/acknowledge")
+def acknowledge_incident(incident_id: int,
+                         user: User = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    """open -> acknowledged. Re-acking an acknowledged incident is
+    a no-op success; acking a resolved one is a 409."""
+    ratelimit.check_endpoint_allowed("incidents/mutate", str(user.id))
+    inc, project = _incident_or_404(db, user.id, incident_id)
+    if inc.status == "resolved":
+        raise HTTPException(409, "Incident is already resolved")
+    if inc.status == "open":
+        incidents.acknowledge(inc, user.id)
+        db.commit()
+        db.refresh(inc)
+        audit.log("incident.acknowledged", user_id=user.id,
+                  detail=f"incident:{inc.id}")
+    return _incident_out(inc, project)
+
+
+@app.post(f"{V1}/incidents/{{incident_id}}/resolve")
+def resolve_incident(incident_id: int,
+                     payload: ResolveIncidentIn | None = None,
+                     user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """Manual close. The same failure run will not reopen it (see
+    app.incidents); a fresh run after recovery opens a new one."""
+    ratelimit.check_endpoint_allowed("incidents/mutate", str(user.id))
+    inc, project = _incident_or_404(db, user.id, incident_id)
+    if inc.status == "resolved":
+        raise HTTPException(409, "Incident is already resolved")
+    note = payload.note.strip() if payload and payload.note else None
+    incidents.resolve(inc, utcnow_naive(), "manual", note)
+    db.commit()
+    db.refresh(inc)
+    audit.log("incident.resolved_manual", user_id=user.id,
+              detail=f"incident:{inc.id}")
+    return _incident_out(inc, project)

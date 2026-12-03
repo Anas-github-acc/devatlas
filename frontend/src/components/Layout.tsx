@@ -9,8 +9,11 @@
  * persists in localStorage) and the footer is a NavUser — an initials
  * avatar (no photo from Khalid yet), the owner email, and Sign out. */
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth.tsx";
+import { incidentsApi } from "../lib/client.ts";
+import { Counter } from "@/components/base/badges/counter";
+import { Toaster } from "@/components/base/toast/toast";
 import CommandPalette from "./CommandPalette.tsx";
 
 function sidebarNavClass({ isActive }: { isActive: boolean }, collapsed: boolean) {
@@ -123,6 +126,35 @@ export default function Layout() {
       localStorage.getItem("devatlas-sidebar-collapsed") === "1",
   );
 
+  /* Batch 4: live incident badge. Polls the summary every 60 s and
+   * refreshes immediately when the Incidents page acts (it fires
+   * devatlas:incidents-changed). Failures stay silent — a badge
+   * must never break the shell. */
+  const [incidentBadge, setIncidentBadge] = useState<{
+    active: number;
+    down: number;
+  }>({ active: 0, down: 0 });
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      incidentsApi
+        .summary()
+        .then((s) => {
+          if (alive) setIncidentBadge({ active: s.active, down: s.down_now });
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const t = setInterval(refresh, 60_000);
+    window.addEventListener("devatlas:incidents-changed", refresh);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      window.removeEventListener("devatlas:incidents-changed", refresh);
+    };
+  }, []);
+
   const toggleCollapsed = () => {
     setCollapsed((v) => {
       localStorage.setItem("devatlas-sidebar-collapsed", v ? "0" : "1");
@@ -204,8 +236,36 @@ export default function Layout() {
                   title={collapsed ? item.label : undefined}
                   className={(props) => sidebarNavClass(props, collapsed)}
                 >
-                  {item.icon}
+                  <span className="relative shrink-0">
+                    {item.icon}
+                    {collapsed &&
+                    item.to === "/incidents" &&
+                    incidentBadge.active > 0 ? (
+                      <span
+                        className={`absolute -top-1 -right-1 size-2 rounded-full ${
+                          incidentBadge.down > 0
+                            ? "bg-text-error-primary"
+                            : "bg-state-warning-text"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </span>
                   {collapsed ? null : item.label}
+                  {!collapsed &&
+                  item.to === "/incidents" &&
+                  incidentBadge.active > 0 ? (
+                    <Counter
+                      className={`ml-auto ${
+                        incidentBadge.down > 0
+                          ? "bg-notification-error-background text-notification-error-foreground"
+                          : "bg-state-warning-base text-state-warning-text"
+                      }`}
+                      aria-label={`${incidentBadge.active} active incidents`}
+                    >
+                      {incidentBadge.active}
+                    </Counter>
+                  ) : null}
                 </NavLink>
               ))}
             </div>
@@ -298,6 +358,21 @@ export default function Layout() {
             <NavLink to="/" end className={topNavClass}>
               Overview
             </NavLink>
+            <NavLink to="/incidents" className={(p) => `${topNavClass(p)} whitespace-nowrap`}>
+              Incidents
+              {incidentBadge.active > 0 ? (
+                <Counter
+                  className={`ml-1.5 ${
+                    incidentBadge.down > 0
+                      ? "bg-notification-error-background text-notification-error-foreground"
+                      : "bg-state-warning-base text-state-warning-text"
+                  }`}
+                  aria-label={`${incidentBadge.active} active incidents`}
+                >
+                  {incidentBadge.active}
+                </Counter>
+              ) : null}
+            </NavLink>
             <NavLink to="/settings" className={topNavClass}>
               Settings
             </NavLink>
@@ -332,6 +407,7 @@ export default function Layout() {
         DevAtlas v1 — monitoring only
       </footer>
       <CommandPalette />
+      <Toaster position="bottom-right" />
     </div>
   );
 }

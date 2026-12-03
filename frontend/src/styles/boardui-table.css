@@ -1,0 +1,331 @@
+/* BoardUI table primitive styling (from BoardUI styles/globals.css, MIT).
+ * Scoped to .bui-table so it cannot leak into DevAtlas surfaces. */
+/* ---------------------------------------------------------------------------
+ * Table primitive (components/base/table)
+ *
+ * React Aria's collection components (Column/Row/Cell/…) can't be wrapped in
+ * custom components without losing collection behaviour, so the primitive
+ * re-exports them untouched and styling lives here, scoped to `.bui-table`.
+ * React Aria renders real <table>/<thead>/<th>/<tr>/<td> elements.
+ * --------------------------------------------------------------------------- */
+.bui-table {
+  @apply w-full border-collapse text-start;
+}
+/* Header background + border-y live on the cells: with border-collapse the
+ * browser doesn't paint backgrounds/borders set on the <thead> row group.
+ * Backgrounds/borders are set with explicit CSS (theme vars) rather than
+ * @apply, which drops border-width/bg on these row-group cells. */
+.bui-table th {
+  @apply px-3 py-2.5 text-start align-middle text-body-medium text-text-tertiary whitespace-nowrap outline-none;
+  background-color: var(--color-background-secondary-default);
+  border-top: 1px solid var(--color-separator-border);
+  border-bottom: 1px solid var(--color-separator-border);
+  transition: padding 200ms ease, font-size 200ms ease;
+}
+.bui-table td {
+  @apply px-3 py-2.5 align-middle text-body-medium text-text-primary outline-none;
+  transition: padding 200ms ease, font-size 200ms ease;
+}
+/* Separators sit *between* rows only: the trailing row's boundary is drawn by
+ * whatever follows the table (the container's bottom edge, or the pagination
+ * footer's own border-top), so a filtered-down table never doubles up lines. */
+.bui-table tbody tr:not(:last-child) {
+  border-bottom: 1px solid var(--color-separator-border);
+}
+.bui-table tbody tr {
+  @apply transition-colors duration-150;
+}
+.bui-table tbody tr[data-focus-visible] {
+  @apply ring-2 ring-inset ring-border-focus-ring;
+}
+.bui-table.bui-table-sm th,
+.bui-table.bui-table-sm td {
+  @apply px-2.5 py-1.5 text-body-2-medium;
+}
+
+/* Agent Thinking (components/application/agent-thinking): the agent thinking state
+ * above a chat composer. The label reuses the ai-chat-text-shimmer travel;
+ * its base/highlight both derive from the tone the component sets via
+ * --bui-agent-thinking-tone, so every tone shimmers consistently. */
+.bui-agent-thinking-label {
+  color: transparent;
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--bui-agent-thinking-tone) 55%, transparent) 30%,
+    var(--bui-agent-thinking-tone) 50%,
+    color-mix(in oklab, var(--bui-agent-thinking-tone) 55%, transparent) 70%
+  );
+  background-position: 200% center;
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: ai-chat-text-shimmer 2.6s linear infinite;
+  will-change: background-position;
+}
+
+/* Star sparkle: scale + fade in, settle, and vanish; per-star duration and
+ * stagger come in via inline animation-duration/-delay. */
+@keyframes bui-agent-thinking-star {
+  0%,
+  100% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  60% {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+}
+
+.bui-agent-thinking-star {
+  transform: scale(0);
+  animation-name: bui-agent-thinking-star;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Infinity comet: the dash segment laps the normalized (pathLength=100)
+ * figure-eight once per animation-duration. */
+@keyframes bui-agent-thinking-dash {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+.bui-agent-thinking-comet {
+  animation-name: bui-agent-thinking-dash;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bui-agent-thinking-label {
+    color: var(--bui-agent-thinking-tone);
+    background-image: none;
+    animation: none;
+  }
+
+  /* Stars rest visible instead of frozen at scale(0). */
+  .bui-agent-thinking-star {
+    animation: none;
+    transform: none;
+    opacity: 0.7;
+  }
+
+  .bui-agent-thinking-comet {
+    animation: none;
+  }
+}
+
+/* Star glyphs read a touch heavier than the dot grids on light backgrounds;
+ * soften only them (not the label) there. Dark mode keeps the full tone. */
+.bui-agent-thinking-stars {
+  color: color-mix(in oklab, currentColor 75%, transparent);
+}
+
+.dark .bui-agent-thinking-stars {
+  color: inherit;
+}
+
+/* Composer Loader (components/application/composer-loader): the light band
+ * orbiting the composer while the agent works. Dash segments on a
+ * pathLength-normalized SVG stroke — the offset laps once per duration. */
+@keyframes bui-composer-loader-dash {
+  from {
+    stroke-dashoffset: 0;
+  }
+
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bui-composer-loader-rect {
+    animation: none !important;
+  }
+}
+
+/* Composer mic listening state (components/application/ai-chat): equalizer
+ * bars dancing while voice input is active. Per-bar duration/delay come in
+ * inline so the bars drift out of phase like real audio. */
+@keyframes bui-composer-mic-bars {
+  0%,
+  100% {
+    transform: scaleY(0.4);
+  }
+
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.bui-composer-mic-bar {
+  animation: bui-composer-mic-bars 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bui-composer-mic-bar {
+    animation: none;
+    transform: scaleY(0.7);
+  }
+}
+
+/* Shimmer sweep on a primary call to action (the Pro prompt card). */
+@keyframes bui-badge-shimmer {
+  0% {
+    transform: translateX(0) skewX(-12deg);
+  }
+  40%,
+  100% {
+    transform: translateX(350%) skewX(-12deg);
+  }
+}
+
+.bui-badge-shimmer {
+  animation: bui-badge-shimmer 2.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bui-badge-shimmer {
+      animation: none;
+      opacity: 0;
+    }
+}
+
+/* Progress (components/base/progress): the indeterminate bar's band of
+ * light, 40% of the track wide, sweeping from fully off the start edge to
+ * fully off the end. RTL runs it in reverse. */
+@keyframes bui-progress-sweep {
+  from {
+    translate: -100% 0;
+  }
+
+  to {
+    translate: 250% 0;
+  }
+}
+
+/* Skeleton (components/base/skeleton): one soft band of light sweeping the
+ * placeholders. The band is 600px wide and eases from clear to its peak and
+ * back through many stops, so it has no edge and no visible steps. It runs
+ * from each block's start edge across 640px, or the block's width when that
+ * is wider (the block is a size container, so 100cqw is its width), in 1.9s:
+ * every block up to 640px shares one pace and one rhythm, so blocks that
+ * share a start edge, like a stack of lines, light up together as one wave,
+ * and a wider block still gets a full pass. It moves by translate only, so
+ * it stays on the compositor. RTL mirrors it. Position comes from the component's
+ * classes (relative or absolute): an unlayered position here would beat
+ * Tailwind's layered utilities. */
+.bui-skeleton {
+  --bui-skeleton-sheen: rgb(255 255 255 / 0.75);
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+}
+
+.dark .bui-skeleton {
+  --bui-skeleton-sheen: rgb(255 255 255 / 0.075);
+}
+
+.bui-skeleton::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 600px;
+  background: linear-gradient(
+    90deg in oklab,
+    transparent 0%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 3%, transparent) 10%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 12%, transparent) 20%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 30%, transparent) 29%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 55%, transparent) 37%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 80%, transparent) 44%,
+    var(--bui-skeleton-sheen) 50%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 80%, transparent) 56%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 55%, transparent) 63%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 30%, transparent) 71%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 12%, transparent) 80%,
+    color-mix(in oklab, var(--bui-skeleton-sheen) 3%, transparent) 90%,
+    transparent 100%
+  );
+  translate: -600px 0;
+  animation: bui-skeleton-sheen 1.9s linear infinite;
+  will-change: translate;
+}
+
+.bui-skeleton:dir(rtl)::after {
+  animation-name: bui-skeleton-sheen-rtl;
+}
+
+@keyframes bui-skeleton-sheen {
+  from {
+    translate: -600px 0;
+  }
+
+  to {
+    translate: max(100cqw, 640px) 0;
+  }
+}
+
+@keyframes bui-skeleton-sheen-rtl {
+  from {
+    translate: 600px 0;
+  }
+
+  to {
+    translate: calc(-1 * max(100cqw, 640px)) 0;
+  }
+}
+
+@keyframes bui-skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* No sweep under reduced motion; the block breathes instead. */
+@media (prefers-reduced-motion: reduce) {
+  .bui-skeleton::after {
+    display: none;
+  }
+
+  .bui-skeleton {
+    animation: bui-skeleton-pulse 2s ease-in-out infinite;
+  }
+}
+
+/* Showcase card (docs index, landing, the starter's catalogue). */
+.landing-showcase-card {
+  transition: box-shadow 280ms ease;
+}
+
+.landing-showcase-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: inherit;
+  transition:
+    border-color 280ms ease,
+    box-shadow 280ms ease;
+}
+
+.dark .landing-showcase-card::after {
+  border-color: rgb(255 255 255 / 0.08);
+}
+
+@media (min-width: 640px) and (hover: hover) {
+  .landing-showcase-card:hover::after,
+  .landing-showcase-card:focus-within::after {
+    border-color: var(--color-border-button-hover);
+    box-shadow: inset 0 0 0 2px var(--color-border-button-hover);
+  }
+}

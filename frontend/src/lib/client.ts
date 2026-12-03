@@ -339,3 +339,70 @@ export const projectsApi = {
       { method: "POST" },
     ),
 };
+
+/* ------------------------------------------------------------------ */
+/* Incidents (Batch 4)                                                 */
+/* ------------------------------------------------------------------ */
+
+export type IncidentKind = "down" | "slow";
+export type IncidentStatus = "open" | "acknowledged" | "resolved";
+export type IncidentResolution = "recovered" | "manual" | null;
+
+export interface IncidentRow {
+  id: number;
+  project_id: number;
+  project_name: string;
+  project_slug: string;
+  kind: IncidentKind;
+  status: IncidentStatus;
+  started_at: string;
+  ended_at: string | null;
+  /** Live seconds for active incidents; stored duration once resolved. */
+  duration_s: number | null;
+  acknowledged_at: string | null;
+  resolution: IncidentResolution;
+  escalated_at: string | null;
+  summary: string | null;
+  /** The project's latest check result right now (context, not state). */
+  project_current_result: CheckResult | null;
+}
+
+export interface IncidentDetail extends IncidentRow {
+  checks: CheckRow[];
+}
+
+export interface IncidentSummary {
+  open: number;
+  acknowledged: number;
+  active: number;
+  down_now: number;
+  resolved_24h: number;
+  resolved_7d: number;
+  opened_7d: number;
+  mttr_7d_s: number | null;
+}
+
+export type IncidentStatusFilter =
+  | "all"
+  | "active"
+  | "open"
+  | "acknowledged"
+  | "resolved";
+
+export const incidentsApi = {
+  list: (status: IncidentStatusFilter = "all", limit = 200) =>
+    api<{ incidents: IncidentRow[] }>(
+      `/api/v1/incidents?status=${status}&limit=${limit}`,
+    ),
+  summary: () => api<IncidentSummary>("/api/v1/incidents/summary"),
+  detail: (id: number) => api<IncidentDetail>(`/api/v1/incidents/${id}`),
+  acknowledge: (id: number) =>
+    api<IncidentRow>(`/api/v1/incidents/${id}/acknowledge`, {
+      method: "POST",
+    }),
+  resolve: (id: number, note?: string) =>
+    api<IncidentRow>(`/api/v1/incidents/${id}/resolve`, {
+      method: "POST",
+      body: note ? { note } : {},
+    }),
+};

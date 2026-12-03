@@ -8,7 +8,7 @@ import ProjectDetail from "./pages/ProjectDetail.tsx";
 import Projects from "./pages/Projects.tsx";
 import ProjectForm from "./pages/ProjectForm.tsx";
 import Settings from "./pages/Settings.tsx";
-import Soon from "./pages/Soon.tsx";
+import Incidents from "./pages/Incidents.tsx";
 import type { JSX } from "react";
 
 function Protected({ children }: { children: JSX.Element }) {
@@ -79,7 +79,7 @@ export default function App() {
           >
             <Route index element={<Overview />} />
             <Route path="projects" element={<Projects />} />
-            <Route path="incidents" element={<Soon kind="incidents" />} />
+            <Route path="incidents" element={<Incidents />} />
             <Route path="projects/new" element={<ProjectForm />} />
             <Route path="projects/:id" element={<ProjectDetail />} />
             <Route path="projects/:id/edit" element={<ProjectForm />} />

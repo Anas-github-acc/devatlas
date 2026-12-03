@@ -33,6 +33,22 @@ from app.main import app  # noqa: E402
 ORIGIN = "http://localhost:5173"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _migrated_schema():
+    """DB-only tests (the `db` fixture) never enter TestClient, so
+    the lifespan migration never runs for them. Upgrade the test
+    schema once per session so a new migration cannot leave the
+    db-fixture tests querying columns that do not exist yet
+    (Batch 4 hit exactly this)."""
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    command.upgrade(cfg, "head")
+    yield
+
+
 @pytest.fixture()
 def client():
     # Windows holds the SQLite file open while the engine pool lives,

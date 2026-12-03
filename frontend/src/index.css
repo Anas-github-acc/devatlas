@@ -1,4 +1,11 @@
 @import "tailwindcss";
+/* BoardUI foundation (Batch 4): semantic tokens + composite type
+ * utilities + table primitive styling, rebranded to DevAtlas indigo
+ * and slate values inside boardui-theme.css. Imported before the
+ * DevAtlas @theme below so DevAtlas tokens win any name clash. */
+@import "./styles/boardui-theme.css";
+@import "./styles/boardui-typography.css";
+@import "./styles/boardui-table.css";
 
 /*
  * DevAtlas theme — redesign round 4 ("Linear indigo").
@@ -95,6 +102,10 @@
   --color-body: #cbd5e1;
   --color-muted: #94a3b8;
   --color-faint: #64748b;
+}
+
+html {
+  color-scheme: dark;
 }
 
 body {

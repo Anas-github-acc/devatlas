@@ -233,8 +233,16 @@ class Check(Base):
 
 
 class Incident(Base):
-    """A down period: opened after 2 consecutive failed checks
-    (Batch 2), auto-closed on recovery with a duration."""
+    """A down (or degraded) period — Batch 4 lifecycle.
+
+    Opened by app.incidents.evaluate after 2 consecutive "down"
+    checks (trigger "down") or 3 consecutive "slow" checks (trigger
+    "slow"); a slow incident escalates to down in place. Status:
+    open -> acknowledged -> resolved. Auto-resolve on recovery
+    (resolution "recovered"); a human can resolve early
+    (resolution "manual"). started_at is the first check of the
+    qualifying run; duration_s is derived at close, never accepted
+    from a client. Owner scoping goes through projects.user_id."""
 
     __tablename__ = "incidents"
 
@@ -245,9 +253,21 @@ class Incident(Base):
     ended_at = Column(DateTime, nullable=True)
     duration_s = Column(Integer, nullable=True)
     summary = Column(Text, nullable=True)
+    # open | acknowledged | resolved
+    status = Column(String, nullable=False, default="open")
+    # down | slow — what opened it (escalation rewrites slow -> down)
+    trigger = Column(String, nullable=False, default="down")
+    acknowledged_at = Column(DateTime, nullable=True)
+    acknowledged_by = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True)
+    # recovered | manual (NULL while active)
+    resolution = Column(String, nullable=True)
+    escalated_at = Column(DateTime, nullable=True)
 
     __table_args__ = (
         Index("ix_incidents_project_started", "project_id", "started_at"),
+        Index("ix_incidents_status_started", "status", "started_at"),
     )
 
 
