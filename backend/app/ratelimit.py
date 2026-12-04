@@ -55,7 +55,10 @@ ENDPOINT_LIMITS: dict[str, tuple[int, int]] = {
     "projects/create": (30, 3600),     # project creates per user / hour
     "projects/update": (120, 3600),    # project updates per user / hour
     "projects/check-now": (30, 3600),  # manual checks per user / hour
-    "incidents/mutate": (60, 3600),    # ack/resolve per user / hour
+    "incidents/mutate": (60, 3600),
+    "integrations/read": (600, 3600),
+    "integrations/sync": (30, 3600),
+    "integrations/configure": (30, 3600),    # ack/resolve per user / hour
     "incidents/read": (600, 3600),     # incident reads per user / hour
 }
 

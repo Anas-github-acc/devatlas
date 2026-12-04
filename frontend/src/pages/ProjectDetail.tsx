@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { ApiError, projectsApi, type Project } from "../lib/client.ts";
 import { StatusBadge } from "../components/ProjectCard.tsx";
 import { ErrorBox, buttonPrimary, buttonSecondary } from "../components/ui.tsx";
+import IntegrationsPanel from "../components/integrations/IntegrationsPanel.tsx";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -163,12 +164,15 @@ export default function ProjectDetail() {
         </dl>
       </div>
 
-      <div className="mt-6 rounded-lg border border-line bg-raised p-6">
-        <h2 className="text-base font-medium text-ink">Activity</h2>
-        <p className="mt-1 text-sm text-muted">
-          No activity yet. Status checks arrive with the status engine
-          (Batch 2), and deploy history with the integrations (Batch 5).
+      {/* Batch 5: the Activity placeholder becomes the real
+          integrations surface — GitHub state + Render deploys. */}
+      <div className="mt-8">
+        <h2 className="mb-1 text-lg font-medium text-ink">Integrations</h2>
+        <p className="mb-4 text-sm text-muted">
+          Read-only views of this project's repo and deploys. Sync pulls
+          fresh state; nothing here can change the project.
         </p>
+        <IntegrationsPanel project={project} />
       </div>
 
       <button

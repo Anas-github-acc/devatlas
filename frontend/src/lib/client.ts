@@ -406,3 +406,79 @@ export const incidentsApi = {
       body: note ? { note } : {},
     }),
 };
+
+/* ------------------------------------------------------------------ */
+/* Integrations (Batch 5)                                              */
+/* ------------------------------------------------------------------ */
+
+export interface GithubCommit {
+  sha: string;
+  message: string;
+  author: string | null;
+  date: string | null;
+  url: string | null;
+}
+
+export interface GithubIntegration {
+  provider: "github";
+  repo: string | null;
+  configured: boolean;
+  authenticated: boolean;
+  last_status: string | null;
+  last_error: string | null;
+  last_synced_at: string | null;
+  data: {
+    repo: string;
+    html_url: string | null;
+    default_branch: string | null;
+    pushed_at: string | null;
+    open_issues: number | null;
+    authenticated: boolean;
+    last_commit?: GithubCommit;
+    open_prs?: number;
+  } | null;
+}
+
+export interface DeployRow {
+  id: number;
+  status: "live" | "failed" | "building";
+  commit_sha: string | null;
+  commit_message: string | null;
+  deployed_at: string | null;
+  duration_s: number | null;
+}
+
+export interface RenderIntegration {
+  provider: "render";
+  key_configured: boolean;
+  service_id: string | null;
+  last_status: string | null;
+  last_error: string | null;
+  last_synced_at: string | null;
+  deploys: DeployRow[];
+}
+
+export interface IntegrationsOut {
+  github: GithubIntegration;
+  render: RenderIntegration;
+}
+
+export const integrationsApi = {
+  get: (projectId: number) =>
+    api<IntegrationsOut>(`/api/v1/projects/${projectId}/integrations`),
+  syncGithub: (projectId: number) =>
+    api<IntegrationsOut>(
+      `/api/v1/projects/${projectId}/integrations/github/sync`,
+      { method: "POST" },
+    ),
+  syncRender: (projectId: number) =>
+    api<IntegrationsOut>(
+      `/api/v1/projects/${projectId}/integrations/render/sync`,
+      { method: "POST" },
+    ),
+  setRenderService: (projectId: number, serviceId: string) =>
+    api<IntegrationsOut>(`/api/v1/projects/${projectId}/integrations/render`, {
+      method: "PUT",
+      body: { service_id: serviceId },
+    }),
+};

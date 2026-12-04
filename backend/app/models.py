@@ -201,6 +201,14 @@ class Integration(Base):
     provider = Column(String, nullable=False)
     key_encrypted = Column(Text, nullable=True)
     key_last4 = Column(String, nullable=True)
+    # Batch 5 sync state: the provider-side id (GitHub "owner/repo",
+    # Render service id), when we last synced, how it went, and the
+    # JSON snapshot the UI renders. Tokens never live here.
+    external_id = Column(String, nullable=True)
+    last_synced_at = Column(DateTime, nullable=True)
+    last_status = Column(String, nullable=True)
+    last_error = Column(Text, nullable=True)
+    payload_json = Column(Text, nullable=True)
     created_at = Column(DateTime, default=_now, nullable=False)
     updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
 
@@ -285,10 +293,14 @@ class Deploy(Base):
     commit_message = Column(String, nullable=True)
     deployed_at = Column(DateTime, nullable=True)
     duration_s = Column(Integer, nullable=True)
+    # Provider-side deploy id; sync upserts on it (Batch 5).
+    external_id = Column(String, nullable=True)
     created_at = Column(DateTime, default=_now, nullable=False)
 
     __table_args__ = (
         Index("ix_deploys_project_created", "project_id", "created_at"),
+        UniqueConstraint("project_id", "provider", "external_id",
+                         name="uq_deploys_project_provider_external"),
     )
 
 

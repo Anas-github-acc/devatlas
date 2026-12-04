@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import audit, incidents, mailer, poller, ratelimit, totp
+from . import audit, incidents, integrations, mailer, poller, ratelimit, totp
 from .auth import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
@@ -1209,3 +1209,82 @@ def resolve_incident(incident_id: int,
     audit.log("incident.resolved_manual", user_id=user.id,
               detail=f"incident:{inc.id}")
     return _incident_out(inc, project)
+
+
+# ------------------------------------------------------------------ #
+# Integrations (Batch 5)                                              #
+# ------------------------------------------------------------------ #
+
+class RenderServiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    service_id: str = Field(min_length=1, max_length=64)
+
+
+def _integrations_out(db: Session, project: Project) -> dict:
+    return {
+        "github": integrations.github_out(db, project),
+        "render": integrations.render_out(db, project),
+    }
+
+
+@app.get("/api/v1/projects/{project_id}/integrations")
+def get_integrations(
+    project_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ratelimit.check_endpoint_allowed("integrations/read", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    return _integrations_out(db, project)
+
+
+@app.post("/api/v1/projects/{project_id}/integrations/github/sync")
+def sync_github_integration(
+    project_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ratelimit.check_endpoint_allowed("integrations/sync", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    row = integrations.sync_github(db, project)
+    audit.log("integration.github_sync", user_id=user.id,
+              detail=f"project={project_id} status={row.last_status}")
+    return _integrations_out(db, project)
+
+
+@app.post("/api/v1/projects/{project_id}/integrations/render/sync")
+def sync_render_integration(
+    project_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ratelimit.check_endpoint_allowed("integrations/sync", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    row = integrations.sync_render(db, project)
+    audit.log("integration.render_sync", user_id=user.id,
+              detail=f"project={project_id} status={row.last_status}")
+    return _integrations_out(db, project)
+
+
+@app.put("/api/v1/projects/{project_id}/integrations/render")
+def set_render_service(
+    project_id: int,
+    body: RenderServiceIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ratelimit.check_endpoint_allowed("integrations/configure", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    service_id = body.service_id.strip()
+    if not integrations.RENDER_SERVICE_ID_RE.match(service_id):
+        raise HTTPException(
+            status_code=422,
+            detail="That does not look like a Render service ID (srv-...).",
+        )
+    row = integrations.get_or_create(db, project.id, "render")
+    row.external_id = service_id
+    db.commit()
+    audit.log("integration.render_configure", user_id=user.id,
+              detail=f"project={project_id}")
+    return _integrations_out(db, project)

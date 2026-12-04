@@ -57,6 +57,32 @@ MAIL_DEV_OUTBOX = os.environ.get(
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                  "dev_outbox.log"))
 
+# --- Integrations (Batch 5) -------------------------------------------
+# Server-side read-only tokens. They are used for provider API calls
+# and are NEVER returned to clients or written to logs. GitHub works
+# unauthenticated for public repos (low rate limit); a token raises
+# the limit and unlocks private repos. On Khalid's Windows laptop the
+# token already lives in HKCU\Environment (his git push token), so
+# fall back to it when the env var is absent — local-dev convenience
+# only; production sets the env var.
+def _github_token() -> str:
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if token:
+        return token
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
+            return str(winreg.QueryValueEx(key, "GITHUB_TOKEN")[0])
+    except Exception:
+        return ""
+
+
+GITHUB_TOKEN = _github_token()
+# Render: set RENDER_API_KEY in the backend .env to enable sync.
+# Absent = the UI shows an honest "not configured" state.
+RENDER_API_KEY = os.environ.get("RENDER_API_KEY", "")
+
 # TOTP 2FA (authenticator app): 30 s step, accept +-1 step of clock skew.
 TOTP_ISSUER = "DevAtlas"
 TOTP_VALID_WINDOW = 1
