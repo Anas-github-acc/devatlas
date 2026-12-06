@@ -13,3 +13,5 @@ backend/.test.db
 shots/
 .DS_Store
 .pytest_cache/
+# Batch 7: the agent config holds the bearer token — never commit it.
+local-agent/devatlas-agent.json

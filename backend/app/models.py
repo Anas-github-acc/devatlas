@@ -364,3 +364,79 @@ class ActivityEvent(Base):
         Index("ix_activity_user_occurred", "user_id", "occurred_at"),
         Index("ix_activity_project_occurred", "project_id", "occurred_at"),
     )
+
+
+# ---------------------------------------------------------------------------
+# Batch 7 — local agent (plan §7/§10).
+# ---------------------------------------------------------------------------
+
+class LocalAgent(Base):
+    """A reporting agent on the owner's laptop (Batch 7).
+
+    The laptop sits behind CGNAT with no public IP, so the backend
+    cannot probe localhost services — the agent pushes reports
+    instead. Auth is a bearer token: only its SHA-256 hash is
+    stored, the raw token is shown to the owner exactly once at
+    creation. `last_seen_at` drives the honest "laptop off" state:
+    no report inside the stale window means the laptop is asleep
+    or off — the services read grey, never down.
+    """
+
+    __tablename__ = "local_agents"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    name = Column(String, nullable=False)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    hostname = Column(String, nullable=True)
+    agent_version = Column(String, nullable=True)
+    # Last host-stats snapshot from a report (disk/memory/uptime),
+    # JSON text. Display data only — never used for status.
+    last_host_json = Column(Text, nullable=True)
+    last_seen_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class LocalService(Base):
+    """One localhost service an agent probes (Batch 7).
+
+    Every service is bound to a Project (type "local",
+    local_only=True): agent reports write ordinary Check rows for
+    that project, so incidents, activity, uptime and the detail
+    graph all work unchanged. The poller never probes the project
+    (local_only); the agent is its only checker. `slug` is the
+    stable key the agent's config uses.
+    """
+
+    __tablename__ = "local_services"
+
+    id = Column(Integer, primary_key=True)
+    agent_id = Column(Integer, ForeignKey("local_agents.id",
+                                          ondelete="CASCADE"),
+                      nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id",
+                                            ondelete="CASCADE"),
+                        nullable=False, unique=True, index=True)
+    name = Column(String, nullable=False)
+    slug = Column(String, nullable=False)
+    # http | tcp
+    kind = Column(String, nullable=False, default="http")
+    host = Column(String, nullable=False, default="127.0.0.1")
+    port = Column(Integer, nullable=False)
+    # HTTP only: path probed (e.g. /healthz). TCP ignores it.
+    path = Column(String, nullable=False, default="/")
+    # HTTP only: exact status that means "up". NULL = the poller
+    # rule (any status < 500 answered).
+    expected_status = Column(Integer, nullable=True)
+    slow_ms = Column(Integer, nullable=False, default=2000)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=_now, nullable=False)
+    updated_at = Column(DateTime, default=_now, onupdate=_now,
+                        nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("agent_id", "slug"),
+    )

@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { ApiError, authApi } from "../lib/client.ts";
 import { useAuth } from "../lib/auth.tsx";
 import { ErrorBox, Field, NoteBox, buttonPrimary, buttonSecondary, inputClass } from "../components/ui.tsx";
+import LocalAgentSection from "../components/settings/LocalAgentSection.tsx";
 
 export default function Settings() {
   const { user, logout } = useAuth();
@@ -158,6 +159,9 @@ export default function Settings() {
           </div>
         </form>
       </section>
+
+      {/* Local agent (Batch 7) */}
+      <LocalAgentSection />
 
       <section className="mb-6 rounded-lg border border-line bg-raised p-6">
         <h2 className="mb-2 text-base font-medium text-ink">

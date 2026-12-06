@@ -17,6 +17,9 @@ const SLICES = [
   { key: "unverified", label: "Unverified", color: "var(--color-idle)" },
   { key: "no_live_url", label: "No live URL", color: "var(--color-idle)" },
   { key: "local_only", label: "Local only", color: "var(--color-faint)" },
+  // Batch 7: agent-monitored but the laptop is off — grey, its own
+  // segment so the mix never implies these are down.
+  { key: "laptop_off", label: "Laptop off", color: "var(--color-idle)" },
 ] as const;
 
 type SliceKey = (typeof SLICES)[number]["key"];
@@ -48,6 +51,7 @@ export default function StatusMixBar({
     unverified: summary.unverified,
     no_live_url: summary.no_live_url,
     local_only: summary.local_only,
+    laptop_off: summary.laptop_off,
   };
 
   return (
@@ -63,7 +67,7 @@ export default function StatusMixBar({
       <div
         className="mt-4 flex h-3 overflow-hidden rounded-full bg-white/[0.04]"
         role="img"
-        aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified, ${summary.no_live_url} without a live URL, ${summary.local_only} local-only of ${total} projects`}
+        aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified, ${summary.no_live_url} without a live URL, ${summary.local_only} local-only, ${summary.laptop_off} laptop off of ${total} projects`}
       >
         {SLICES.map((s) => {
           const count = counts[s.key];

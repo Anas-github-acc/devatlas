@@ -62,6 +62,9 @@ ENDPOINT_LIMITS: dict[str, tuple[int, int]] = {
     "incidents/read": (600, 3600),     # incident reads per user / hour
     "projects/read": (600, 3600),      # Batch 6 detail reads / hour
     "activity/read": (600, 3600),      # Batch 6 timeline reads / hour
+    "agents/manage": (60, 3600),       # Batch 7 agent/service writes / hour
+    "agents/read": (600, 3600),        # Batch 7 agent reads / hour
+    "agents/report": (240, 3600),      # Batch 7 agent reports / hour / agent
 }
 
 _EVICT_THRESHOLD = 5000

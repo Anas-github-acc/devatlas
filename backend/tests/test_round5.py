@@ -175,7 +175,7 @@ def test_overview_buckets_local_only_and_no_live_url(client):
     data = r.json()
     assert data["summary"] == {"total": 3, "live": 0, "warning": 0,
                                "down": 0, "unverified": 1,
-                               "no_live_url": 1, "local_only": 1}
+                               "no_live_url": 1, "local_only": 1, "laptop_off": 0}
     assert data["slow_threshold_ms"] == 2000
     by_name = {item["project"]["name"]: item for item in data["projects"]}
 

@@ -12,6 +12,7 @@ Security model (same full method as Rung, adapted):
 """
 import hashlib
 import hmac
+import json
 import math
 import os
 import re
@@ -27,8 +28,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import (activity, audit, incidents, integrations, mailer,
-               poller, ratelimit, totp)
+from . import (activity, audit, incidents, integrations, local_agent,
+               mailer, poller, ratelimit, totp)
 from .auth import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
@@ -72,6 +73,8 @@ from .models import (
     Check,
     EmailVerification,
     Incident,
+    LocalAgent,
+    LocalService,
     PasswordResetToken,
     Project,
     RefreshToken,
@@ -236,6 +239,14 @@ def _csrf_failure(request: Request) -> str | None:
 
 @app.middleware("http")
 async def _csrf_protect(request: Request, call_next):
+    # Batch 7 exception: the local-agent report endpoint
+    # authenticates with a bearer token header, not cookies, so
+    # there is no ambient authority for a cross-site request to
+    # ride on — CSRF does not apply. The token check inside the
+    # endpoint is the gate. Every cookie-authenticated mutation
+    # stays covered.
+    if request.url.path == f"{V1}/agent/report":
+        return await call_next(request)
     if (request.method in ("POST", "PUT", "PATCH", "DELETE")
             and request.url.path.startswith("/api/v1")):
         detail = _csrf_failure(request)
@@ -883,11 +894,20 @@ def projects_overview(user: User = Depends(get_current_user),
                 .all())
     items = []
     summary = {"total": 0, "live": 0, "warning": 0, "down": 0,
-               "unverified": 0, "no_live_url": 0, "local_only": 0}
+               "unverified": 0, "no_live_url": 0, "local_only": 0,
+               "laptop_off": 0}
     for p in projects:
         latest = poller.latest_check(db, p.id)
         check_url = poller.check_url_for(p)
-        if p.local_only:
+        # Batch 7: an agent-monitored project buckets by its
+        # agent's freshness first — a silent agent is "laptop
+        # off" (grey), never down, whatever the last check said.
+        local = local_agent.local_info(db, p)
+        local_bucket = local_agent.local_bucket(
+            local, latest.result if latest else None)
+        if local_bucket is not None:
+            bucket = local_bucket
+        elif p.local_only:
             # Runs on the laptop only: never polled, never "down"
             # — old failed rows (if any) must not bucket it.
             bucket = "local_only"
@@ -913,6 +933,7 @@ def projects_overview(user: User = Depends(get_current_user),
             "uptime_24h": poller.uptime(db, p.id, 24),
             "consecutive_failures": poller.consecutive_failures(db, p.id),
             "check_url": check_url,
+            "local": local,
         })
     # The slow threshold the poller classifies by, so the UI can
     # show it ("Slow > 2 s") instead of hiding the definition.
@@ -1053,6 +1074,7 @@ def project_status(project_id: int, user: User = Depends(get_current_user),
         "uptime_24h": poller.uptime(db, project.id, 24),
         "consecutive_failures": poller.consecutive_failures(db, project.id),
         "check_url": poller.check_url_for(project),
+        "local": local_agent.local_info(db, project),
     }
 
 
@@ -1208,9 +1230,18 @@ async def project_check_now(project_id: int,
     async with poller.make_client() as client:
         row = await poller.check_project(db, project, client)
     if row is None:
-        detail = ("Project runs locally — not monitored by the poller"
-                  if project.local_only else
-                  "Project has no URL to check")
+        if project.local_only:
+            local = local_agent.local_info(db, project)
+            if local is not None:
+                detail = (
+                    "Local service — the laptop agent reports it "
+                    f"every ~{local_agent.REPORT_INTERVAL_S} s"
+                    + (" (agent silent — laptop off?)"
+                       if local["agent_stale"] else ""))
+            else:
+                detail = "Project runs locally — not monitored by the poller"
+        else:
+            detail = "Project has no URL to check"
         return {"ok": False, "detail": detail, "check": None}
     return {"ok": True, "check": _check_out(row)}
 
@@ -1468,3 +1499,285 @@ def activity_timeline(limit: int = 50, before: str | None = None,
                                              cursor, kind)
     return {"events": [_event_out(ev, p) for ev, p in rows],
             "next_cursor": next_cursor}
+
+
+# ---------- Batch 7: local agent -------------------------------------------
+class AgentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+
+
+class ServiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+    slug: str | None = Field(default=None, max_length=80)
+    kind: str = Field(default="http", max_length=10)
+    host: str = Field(default="127.0.0.1", min_length=1, max_length=255)
+    port: int = Field(ge=1, le=65535)
+    path: str = Field(default="/", max_length=500)
+    expected_status: int | None = Field(default=None, ge=100, le=599)
+    slow_ms: int = Field(default=2000, ge=100, le=60000)
+    # Link an existing local-only project, or omit to create one.
+    project_id: int | None = None
+
+    @field_validator("kind")
+    @classmethod
+    def _kind_ok(cls, v: str) -> str:
+        if v not in local_agent.SERVICE_KINDS:
+            raise ValueError("kind must be http or tcp")
+        return v
+
+    @field_validator("path")
+    @classmethod
+    def _path_ok(cls, v: str) -> str:
+        v = v.strip() or "/"
+        if not v.startswith("/"):
+            raise ValueError("path must start with /")
+        return v
+
+    @field_validator("host")
+    @classmethod
+    def _host_ok(cls, v: str) -> str:
+        v = v.strip()
+        if not v or any(c in v for c in " \t/\\"):
+            raise ValueError("host must be a hostname or IP")
+        return v
+
+
+class ServicePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    kind: str | None = Field(default=None, max_length=10)
+    host: str | None = Field(default=None, min_length=1, max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    path: str | None = Field(default=None, max_length=500)
+    expected_status: int | None = Field(default=None, ge=100, le=599)
+    slow_ms: int | None = Field(default=None, ge=100, le=60000)
+    enabled: bool | None = None
+
+
+class ServiceReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slug: str = Field(min_length=1, max_length=80)
+    reachable: bool
+    status_code: int | None = Field(default=None, ge=100, le=599)
+    response_ms: int | None = Field(default=None, ge=0, le=600000)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class AgentReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_version: str | None = Field(default=None, max_length=50)
+    hostname: str | None = Field(default=None, max_length=200)
+    host: dict | None = None
+    services: list[ServiceReportIn] = Field(default_factory=list,
+                                            max_length=100)
+
+
+def _agent_out(db: Session, agent: LocalAgent) -> dict:
+    services = (db.query(LocalService)
+                .filter_by(agent_id=agent.id)
+                .order_by(LocalService.id).all())
+    host = None
+    if agent.last_host_json:
+        try:
+            host = json.loads(agent.last_host_json)
+        except ValueError:
+            host = None
+    return {
+        "id": agent.id,
+        "name": agent.name,
+        "hostname": agent.hostname,
+        "agent_version": agent.agent_version,
+        "last_seen_at": (agent.last_seen_at.isoformat() + "Z"
+                         if agent.last_seen_at else None),
+        "stale": local_agent.is_stale(agent),
+        "stale_after_s": local_agent.STALE_AFTER_S,
+        "report_interval_s": local_agent.REPORT_INTERVAL_S,
+        "host": host,
+        "created_at": (agent.created_at.isoformat() + "Z"
+                       if agent.created_at else None),
+        "services": [_service_out(s) for s in services],
+    }
+
+
+def _service_out(s: LocalService) -> dict:
+    return {
+        "id": s.id,
+        "agent_id": s.agent_id,
+        "project_id": s.project_id,
+        "name": s.name,
+        "slug": s.slug,
+        "kind": s.kind,
+        "host": s.host,
+        "port": s.port,
+        "path": s.path,
+        "expected_status": s.expected_status,
+        "slow_ms": s.slow_ms,
+        "enabled": s.enabled,
+    }
+
+
+def _agent_or_404(db: Session, user_id: int, agent_id: int) -> LocalAgent:
+    agent = (db.query(LocalAgent)
+             .filter_by(id=agent_id, user_id=user_id).first())
+    if agent is None:
+        raise HTTPException(404, "Agent not found")
+    return agent
+
+
+@app.post(f"{V1}/agents", status_code=status.HTTP_201_CREATED)
+def create_agent(body: AgentIn, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Creates a local agent. The response carries the raw token
+    exactly once — only its hash is stored, so it can never be
+    shown again. Lost token = delete the agent and make a new one."""
+    ratelimit.check_endpoint_allowed("agents/manage", str(user.id))
+    agent, raw = local_agent.issue_token(db, user.id, body.name.strip())
+    db.commit()
+    db.refresh(agent)
+    audit.log("agent.created", detail=str(agent.id))
+    return {"agent": _agent_out(db, agent), "token": raw}
+
+
+@app.get(f"{V1}/agents")
+def list_agents(user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    ratelimit.check_endpoint_allowed("agents/read", str(user.id))
+    rows = (db.query(LocalAgent).filter_by(user_id=user.id)
+            .order_by(LocalAgent.id).all())
+    return [_agent_out(db, a) for a in rows]
+
+
+@app.delete(f"{V1}/agents/{{agent_id}}")
+def delete_agent(agent_id: int, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Deletes the agent and its services (the token dies with the
+    row). Linked projects stay as plain local-only projects."""
+    ratelimit.check_endpoint_allowed("agents/manage", str(user.id))
+    agent = _agent_or_404(db, user.id, agent_id)
+    # Explicit child delete: the FK cascade covers Postgres, but
+    # the ORM must not depend on the dialect enforcing it.
+    (db.query(LocalService).filter_by(agent_id=agent.id)
+     .delete(synchronize_session=False))
+    db.delete(agent)
+    db.commit()
+    audit.log("agent.deleted", detail=str(agent_id))
+    return {"ok": True}
+
+
+@app.post(f"{V1}/agents/{{agent_id}}/services",
+          status_code=status.HTTP_201_CREATED)
+def create_service(agent_id: int, body: ServiceIn,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Adds a service to an agent. Without project_id a local
+    project is created for it (type local, local_only). Linking
+    an existing project requires it to be local-only already — a
+    poller-monitored project must not gain a second checker."""
+    ratelimit.check_endpoint_allowed("agents/manage", str(user.id))
+    agent = _agent_or_404(db, user.id, agent_id)
+    slug = _slugify(body.slug or body.name)
+    if not slug:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "slug must contain letters or digits")
+    if (db.query(LocalService)
+            .filter_by(agent_id=agent.id, slug=slug).first()):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "slug already used by this agent")
+    if body.project_id is not None:
+        project = _get_project_or_404(db, user.id, body.project_id)
+        if not project.local_only:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Project is poller-monitored; link a local-only "
+                "project or create a new one")
+        if local_agent.service_for_project(db, project.id) is not None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                "Project already has a local service")
+    else:
+        project = Project(
+            user_id=user.id, name=body.name.strip(),
+            slug=_unique_slug(db, user.id, _slugify(body.name)),
+            description="Local service monitored by the laptop agent.",
+            type="local", local_only=True, verified=False,
+            check_interval_minutes=1, tier="free", archived=False)
+        db.add(project)
+        db.flush()
+    service = LocalService(
+        agent_id=agent.id, user_id=user.id, project_id=project.id,
+        name=body.name.strip(), slug=slug, kind=body.kind,
+        host=body.host, port=body.port, path=body.path,
+        expected_status=body.expected_status, slow_ms=body.slow_ms,
+        enabled=True)
+    db.add(service)
+    db.commit()
+    db.refresh(service)
+    return _service_out(service)
+
+
+@app.patch(f"{V1}/agents/{{agent_id}}/services/{{service_id}}")
+def update_service(agent_id: int, service_id: int, body: ServicePatch,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    ratelimit.check_endpoint_allowed("agents/manage", str(user.id))
+    agent = _agent_or_404(db, user.id, agent_id)
+    service = (db.query(LocalService)
+               .filter_by(id=service_id, agent_id=agent.id).first())
+    if service is None:
+        raise HTTPException(404, "Service not found")
+    data = body.model_dump(exclude_unset=True)
+    if "kind" in data and data["kind"] not in local_agent.SERVICE_KINDS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "kind must be http or tcp")
+    if "path" in data and data["path"] is not None:
+        data["path"] = data["path"].strip() or "/"
+        if not data["path"].startswith("/"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                "path must start with /")
+    for field, value in data.items():
+        setattr(service, field, value)
+    db.commit()
+    db.refresh(service)
+    return _service_out(service)
+
+
+@app.delete(f"{V1}/agents/{{agent_id}}/services/{{service_id}}")
+def delete_service(agent_id: int, service_id: int,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    ratelimit.check_endpoint_allowed("agents/manage", str(user.id))
+    agent = _agent_or_404(db, user.id, agent_id)
+    service = (db.query(LocalService)
+               .filter_by(id=service_id, agent_id=agent.id).first())
+    if service is None:
+        raise HTTPException(404, "Service not found")
+    db.delete(service)
+    db.commit()
+    return {"ok": True}
+
+
+@app.post(f"{V1}/agent/report")
+def agent_report(body: AgentReportIn, request: Request,
+                 db: Session = Depends(get_db)):
+    """Local-agent ingest (Batch 7). Bearer-token auth
+    (Authorization: Bearer <token> or X-Agent-Token); no cookies,
+    hence the CSRF exemption in the middleware. Bad token -> one
+    generic 401. Classification and incident/activity handling
+    are the poller's, via local_agent.process_report."""
+    raw = request.headers.get("x-agent-token")
+    if not raw:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            raw = auth[7:].strip()
+    agent = local_agent.authenticate(db, raw)
+    if agent is None:
+        audit.log("agent.report_rejected",
+                  detail=f"ip={_client_ip(request)}")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "Invalid agent token")
+    ratelimit.check_endpoint_allowed("agents/report", str(agent.id))
+    result = local_agent.process_report(
+        db, agent, body.model_dump())
+    db.commit()
+    return {"ok": True, **result}

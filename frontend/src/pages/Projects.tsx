@@ -32,6 +32,7 @@ const STATUS_FILTERS: Array<{ key: DisplayStatusKey | "all"; label: string }> = 
   { key: "unverified", label: "Unverified" },
   { key: "no_live_url", label: "No live URL" },
   { key: "local_only", label: "Local only" },
+  { key: "laptop_off", label: "Laptop off" },
 ];
 
 function StatusCell({ status }: { status: ProjectStatus }) {

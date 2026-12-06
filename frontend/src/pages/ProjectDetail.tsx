@@ -250,7 +250,14 @@ export default function ProjectDetail() {
 
   const ds = status ? displayStatus(status) : null;
   const latest = status?.latest_check ?? null;
-  const monitored = !project.local_only && (project.live_url || project.health_url);
+  // Batch 7: an agent-monitored local project has real checks —
+  // it is monitored, just by the laptop agent instead of the
+  // poller.
+  const local = status?.local ?? null;
+  const agentMonitored = Boolean(local);
+  const monitored =
+    agentMonitored ||
+    (!project.local_only && (project.live_url || project.health_url));
   const quickLinks = [
     { label: "Live site", url: project.live_url },
     { label: "Repository", url: project.repo_url },
@@ -294,7 +301,28 @@ export default function ProjectDetail() {
             </p>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {monitored ? (
+            {agentMonitored && local ? (
+              <span
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-caption-1-medium",
+                  local.agent_stale
+                    ? "bg-background-secondary-default text-text-tertiary"
+                    : "bg-emerald-950 text-emerald-300",
+                )}
+                title={`Agent reports ${local.target} about every 60 s`}
+              >
+                <span
+                  className={cx(
+                    "size-2 rounded-full",
+                    local.agent_stale ? "bg-slate-500" : "bg-emerald-400",
+                  )}
+                  aria-hidden="true"
+                />
+                {local.agent_stale
+                  ? `Laptop off · agent seen ${formatRelative(local.agent_last_seen_at, nowMs)}`
+                  : `Local agent · seen ${formatRelative(local.agent_last_seen_at, nowMs)}`}
+              </span>
+            ) : monitored ? (
               <button
                 type="button"
                 onClick={() => void checkNow()}
@@ -335,9 +363,11 @@ export default function ProjectDetail() {
             <span className="text-caption-1-medium text-text-tertiary">
               {latest
                 ? `${latest.result}${latest.status_code ? ` · HTTP ${latest.status_code}` : ""}`
-                : project.local_only
-                  ? "Local only — not polled"
-                  : "No checks yet"}
+                : agentMonitored
+                  ? "Waiting for the first agent report"
+                  : project.local_only
+                    ? "Local only — not polled"
+                    : "No checks yet"}
             </span>
           </div>
           <div className="flex flex-col gap-0.5">
@@ -348,9 +378,11 @@ export default function ProjectDetail() {
               {latest ? formatRelative(latest.checked_at, nowMs) : "Never"}
             </span>
             <span className="text-caption-1-medium text-text-tertiary">
-              {monitored
-                ? `Every ${project.check_interval_minutes} min`
-                : "Not monitored"}
+              {agentMonitored
+                ? "Via local agent · about every 60 s"
+                : monitored
+                  ? `Every ${project.check_interval_minutes} min`
+                  : "Not monitored"}
             </span>
           </div>
           <div className="col-span-2 flex flex-col gap-0.5">
@@ -402,10 +434,14 @@ export default function ProjectDetail() {
       {/* Response time */}
       <Section
         title="Response time"
-        subtitle="Every probe the poller recorded — gaps are hours with no measurement, never drawn as zero."
+        subtitle={
+          agentMonitored
+            ? "Every probe the local agent recorded — gaps are hours with no measurement (laptop off), never drawn as zero."
+            : "Every probe the poller recorded — gaps are hours with no measurement, never drawn as zero."
+        }
         delay={0.05}
       >
-        {project.local_only ? (
+        {project.local_only && !agentMonitored ? (
           <EmptyNote
             title="Local only"
             body="This project runs on your laptop and is not polled by DevAtlas, so there is no response history to graph."
@@ -689,11 +725,13 @@ export default function ProjectDetail() {
               : (project.verified_note ?? "Not verified yet — the URL has not been confirmed live.")}
           </Row>
           <Row label="Monitoring">
-            {project.local_only
-              ? "Local only — runs on your laptop, not polled by DevAtlas."
-              : monitored
-                ? `Polled every ${project.check_interval_minutes} minutes.`
-                : "No live URL — not monitored."}
+            {agentMonitored && local
+              ? `Local agent "${local.agent_name}" probes ${local.target} about every 60 s.${local.agent_stale ? " Agent is silent right now — laptop off." : ""}`
+              : project.local_only
+                ? "Local only — runs on your laptop, not polled by DevAtlas."
+                : monitored
+                  ? `Polled every ${project.check_interval_minutes} minutes.`
+                  : "No live URL — not monitored."}
           </Row>
           <Row label="Added">
             {project.created_at

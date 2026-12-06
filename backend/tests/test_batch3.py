@@ -98,7 +98,7 @@ def test_overview_shape_and_summary(client):
     data = r.json()
     assert data["summary"] == {"total": 4, "live": 1, "warning": 1,
                                "down": 1, "unverified": 0,
-                               "no_live_url": 1, "local_only": 0}
+                               "no_live_url": 1, "local_only": 0, "laptop_off": 0}
     by_name = {item["project"]["name"]: item for item in data["projects"]}
     assert set(by_name) == {"Up site", "Slow site", "Down site",
                             "Never checked"}
@@ -139,7 +139,7 @@ def test_overview_cold_start_counts_as_warning(client):
     data = r.json()
     assert data["summary"] == {"total": 1, "live": 0, "warning": 1,
                                "down": 0, "unverified": 0,
-                               "no_live_url": 0, "local_only": 0}
+                               "no_live_url": 0, "local_only": 0, "laptop_off": 0}
     item = data["projects"][0]
     assert item["latest_check"]["result"] == "cold-start"
     assert "woke in 18.5s" in (item["latest_check"]["note"] or "")
@@ -166,7 +166,7 @@ def test_overview_empty(client):
     assert r.json() == {
         "projects": [],
         "summary": {"total": 0, "live": 0, "warning": 0, "down": 0,
-                    "unverified": 0, "no_live_url": 0, "local_only": 0},
+                    "unverified": 0, "no_live_url": 0, "local_only": 0, "laptop_off": 0},
         "slow_threshold_ms": 2000,
     }
 

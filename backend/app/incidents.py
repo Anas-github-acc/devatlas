@@ -286,20 +286,38 @@ def summary(db: Session, user_id: int, now=None) -> dict:
                     Incident.duration_s.isnot(None))
             .scalar())
 
-    # Projects whose latest check is "down" right now.
+    # Projects whose latest check is "down" right now. Local-only
+    # projects count only when an agent is actively reporting
+    # them (Batch 7): a stale agent's last "down" is history, not
+    # a current outage — the laptop is off, not the service.
+    from . import local_agent as _la
+    from .models import LocalService
+
     latest = (db.query(Check.project_id,
                        func.max(Check.checked_at).label("last"))
               .group_by(Check.project_id).subquery())
-    down_now = (db.query(Check)
+    down_rows = (db.query(Check, Project)
                 .join(latest,
                       (latest.c.project_id == Check.project_id)
                       & (latest.c.last == Check.checked_at))
                 .join(Project, Project.id == Check.project_id)
                 .filter(Project.user_id == user_id,
                         Project.archived.is_(False),
-                        Project.local_only.is_(False),
                         Check.result == "down")
-                .count())
+                .all())
+    down_now = 0
+    for _check, project in down_rows:
+        if not project.local_only:
+            down_now += 1
+            continue
+        service = (db.query(LocalService)
+                   .filter_by(project_id=project.id).first())
+        if service is None:
+            continue
+        from .models import LocalAgent
+        agent = db.get(LocalAgent, service.agent_id)
+        if agent is not None and not _la.is_stale(agent, now):
+            down_now += 1
 
     return {
         "open": open_n,

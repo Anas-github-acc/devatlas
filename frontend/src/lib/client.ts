@@ -195,12 +195,28 @@ export interface ProjectUptime {
   uptime_pct: number | null;
 }
 
+export interface LocalInfo {
+  agent_id: number;
+  agent_name: string;
+  agent_last_seen_at: string | null;
+  agent_stale: boolean;
+  stale_after_s: number;
+  service_id: number;
+  service_slug: string;
+  service_name: string;
+  kind: "http" | "tcp";
+  target: string;
+  enabled: boolean;
+}
+
 export interface ProjectStatus {
   project: Project;
   latest_check: CheckRow | null;
   uptime_24h: ProjectUptime;
   consecutive_failures: number;
   check_url: string | null;
+  /* Batch 7: present when a local agent monitors this project. */
+  local: LocalInfo | null;
 }
 
 export interface OverviewSummary {
@@ -213,6 +229,9 @@ export interface OverviewSummary {
   // No URL at all -> no_live_url; laptop-only -> local_only.
   no_live_url: number;
   local_only: number;
+  // Batch 7: agent-monitored, but the agent has gone silent —
+  // the laptop is off, so these read grey, never down.
+  laptop_off: number;
 }
 
 export interface UptimeDay {
@@ -603,4 +622,85 @@ export const activityApi = {
       `/api/v1/activity?kind=${kind}&limit=${limit}` +
         (before ? `&before=${encodeURIComponent(before)}` : ""),
     ),
+};
+
+/* ------------------------------------------------------------------ */
+/* Local agent (Batch 7)                                               */
+/* ------------------------------------------------------------------ */
+
+export interface LocalServiceRow {
+  id: number;
+  agent_id: number;
+  project_id: number;
+  name: string;
+  slug: string;
+  kind: "http" | "tcp";
+  host: string;
+  port: number;
+  path: string;
+  expected_status: number | null;
+  slow_ms: number;
+  enabled: boolean;
+}
+
+export interface LocalAgentRow {
+  id: number;
+  name: string;
+  hostname: string | null;
+  agent_version: string | null;
+  last_seen_at: string | null;
+  stale: boolean;
+  stale_after_s: number;
+  report_interval_s: number;
+  host: {
+    os?: string;
+    mem_used_pct?: number;
+    disk_free_gb?: number;
+    disk_total_gb?: number;
+    uptime_s?: number;
+    cpu_count?: number;
+  } | null;
+  created_at: string | null;
+  services: LocalServiceRow[];
+}
+
+export interface ServiceInput {
+  name: string;
+  slug?: string;
+  kind: "http" | "tcp";
+  host: string;
+  port: number;
+  path: string;
+  expected_status?: number | null;
+  slow_ms: number;
+  project_id?: number;
+}
+
+export const agentsApi = {
+  list: () => api<LocalAgentRow[]>("/api/v1/agents"),
+  create: (name: string) =>
+    api<{ agent: LocalAgentRow; token: string }>("/api/v1/agents", {
+      method: "POST",
+      body: { name },
+    }),
+  remove: (id: number) =>
+    api<{ ok: boolean }>(`/api/v1/agents/${id}`, { method: "DELETE" }),
+  createService: (agentId: number, body: ServiceInput) =>
+    api<LocalServiceRow>(`/api/v1/agents/${agentId}/services`, {
+      method: "POST",
+      body,
+    }),
+  updateService: (
+    agentId: number,
+    serviceId: number,
+    body: Partial<ServiceInput> & { enabled?: boolean },
+  ) =>
+    api<LocalServiceRow>(`/api/v1/agents/${agentId}/services/${serviceId}`, {
+      method: "PATCH",
+      body,
+    }),
+  removeService: (agentId: number, serviceId: number) =>
+    api<{ ok: boolean }>(`/api/v1/agents/${agentId}/services/${serviceId}`, {
+      method: "DELETE",
+    }),
 };

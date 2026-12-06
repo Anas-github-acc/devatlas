@@ -129,9 +129,13 @@ async def probe_url(url: str, client: httpx.AsyncClient) -> dict:
                 "note": f"{type(exc).__name__}: {str(exc)[:150]}"}
 
 
-def write_check(db, project: Project, outcome: dict) -> Check:
+def write_check(db, project: Project, outcome: dict,
+                source: str = "poller") -> Check:
     """Persists one probe outcome. A passing outcome on an
-    unverified project marks it verified (see module docstring)."""
+    unverified project marks it verified (see module docstring).
+    `source` is "poller" (this module's HTTP probe) or "agent"
+    (Batch 7 local-agent report) — same rules either way, only
+    the verified note's wording differs."""
     now = utcnow_naive()
     row = Check(
         project_id=project.id,
@@ -149,8 +153,9 @@ def write_check(db, project: Project, outcome: dict) -> Check:
         db, project, prev.result if prev else None, row)
     if outcome["result"] in RESULTS_UP and not project.verified:
         project.verified = True
+        who = "local agent" if source == "agent" else "poller"
         project.verified_note = (
-            f"Confirmed live by poller (HTTP {outcome['status_code']}, "
+            f"Confirmed live by {who} (HTTP {outcome['status_code']}, "
             f"{outcome['response_ms']} ms) - {now.date().isoformat()}")
     db.commit()
     db.refresh(row)

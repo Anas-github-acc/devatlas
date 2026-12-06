@@ -52,8 +52,16 @@ function headline(summary: OverviewData["summary"]): string {
     return `All live, ${summary.unverified} unverified`;
   }
   /* Round 5: "All systems live" would be a lie while projects sit
-   * unmonitored — say so plainly instead. */
+   * unmonitored — say so plainly instead. Batch 7: laptop-off
+   * projects are monitored but currently unknowable — named
+   * separately so the headline never implies they are down. */
   const notMonitored = summary.no_live_url + summary.local_only;
+  if (summary.laptop_off > 0 && notMonitored > 0) {
+    return `All monitored live · ${summary.laptop_off} laptop off · ${notMonitored} not monitored`;
+  }
+  if (summary.laptop_off > 0) {
+    return `All monitored live · ${summary.laptop_off} laptop off`;
+  }
   if (notMonitored > 0) {
     return `All monitored live · ${notMonitored} not monitored`;
   }
@@ -443,6 +451,11 @@ export default function Overview() {
           count: summary.local_only,
           className: "bg-slate-500",
         },
+        {
+          key: "laptop_off",
+          count: summary.laptop_off,
+          className: "bg-slate-600",
+        },
       ].filter((s) => s.count > 0)
     : [];
 
@@ -706,19 +719,24 @@ export default function Overview() {
                 }
               />
               <KpiTile
-                value={summary.local_only}
-                label="Local only"
+                value={summary.local_only + summary.laptop_off}
+                label="Local"
                 context={
-                  summary.local_only === 0
-                    ? "none local-only"
-                    : "runs on your laptop"
+                  summary.laptop_off > 0
+                    ? `${summary.laptop_off} laptop off right now`
+                    : summary.local_only === 0
+                      ? "none local-only"
+                      : "runs on your laptop"
+                }
+                badge={
+                  summary.laptop_off > 0 ? "agent silent" : null
                 }
                 tone="text-slate-400"
                 visual={
                   <DotGrid
-                    filled={summary.local_only}
+                    filled={summary.local_only + summary.laptop_off}
                     total={summary.total}
-                    label={`${summary.local_only} of ${summary.total} local-only`}
+                    label={`${summary.local_only} local-only and ${summary.laptop_off} laptop off of ${summary.total}`}
                   />
                 }
               />
@@ -729,7 +747,7 @@ export default function Overview() {
               <div
                 className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-panel-2"
                 role="img"
-                aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified, ${summary.no_live_url} without a live URL, ${summary.local_only} local-only`}
+                aria-label={`${summary.live} live, ${summary.warning} slow, ${summary.down} down, ${summary.unverified} unverified, ${summary.no_live_url} without a live URL, ${summary.local_only} local-only, ${summary.laptop_off} laptop off`}
               >
                 {segments.map((s) => (
                   <span

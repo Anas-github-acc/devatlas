@@ -168,11 +168,21 @@ export default function ProjectCard({
         </dl>
         {/* Round 5: unmonitored projects (local-only / no live
             URL) are not "stale" — they are simply not polled. */}
-        {stale && live.key !== "local_only" && live.key !== "no_live_url" ? (
+        {stale &&
+        live.key !== "local_only" &&
+        live.key !== "no_live_url" &&
+        live.key !== "laptop_off" ? (
           <p className="text-xs text-amber-300">
             {latest
               ? `Stale — last checked ${formatRelative(latest.checked_at)}`
               : "Stale — no checks yet"}
+          </p>
+        ) : null}
+        {status.local ? (
+          <p className="text-xs text-muted">
+            {status.local.agent_stale
+              ? `Laptop off — agent last seen ${formatRelative(status.local.agent_last_seen_at)}`
+              : `Local agent · seen ${formatRelative(status.local.agent_last_seen_at)} · ${status.local.target}`}
           </p>
         ) : null}
         {latest?.note ? (

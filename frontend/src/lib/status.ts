@@ -12,7 +12,8 @@ export type DisplayStatusKey =
   | "unverified"
   | "nodata"
   | "no_live_url"
-  | "local_only";
+  | "local_only"
+  | "laptop_off";
 
 export interface DisplayStatus {
   key: DisplayStatusKey;
@@ -81,9 +82,43 @@ const META: Record<DisplayStatusKey, DisplayStatus> = {
     badge: "border border-line bg-panel-2 text-muted",
     rank: 3,
   },
+  /* Batch 7: an agent-monitored project whose agent has gone
+   * silent. The laptop is off — grey, never red. The last check
+   * is history, not current truth. */
+  laptop_off: {
+    key: "laptop_off",
+    label: "Laptop off",
+    dot: "bg-slate-500",
+    badge: "border border-line bg-panel-2 text-muted",
+    rank: 3,
+  },
 };
 
 export function displayStatus(ps: ProjectStatus): DisplayStatus {
+  /* Batch 7: agent-monitored projects first. A stale agent means
+   * "laptop off" whatever the last check said; a fresh agent's
+   * latest check speaks like any poller check. */
+  if (ps.local) {
+    if (ps.local.agent_stale) {
+      return META.laptop_off;
+    }
+    const latest = ps.latest_check;
+    if (latest === null) {
+      return { ...META.local_only, label: "Local · waiting" };
+    }
+    switch (latest.result) {
+      case "up":
+        return META.live;
+      case "slow":
+        return { ...META.warning, label: "Slow" };
+      case "cold-start":
+        return { ...META.warning, label: "Cold start" };
+      case "down":
+        return META.down;
+      default:
+        return META.nodata;
+    }
+  }
   /* Local-only first: old failed rows may still sit in the table
    * (history is history), but they must not drive the badge. A
    * project with no check URL at all is "No live URL" even if an
