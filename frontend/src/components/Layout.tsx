@@ -9,12 +9,14 @@
  * persists in localStorage) and the footer is a NavUser — an initials
  * avatar (no photo from Khalid yet), the owner email, and Sign out. */
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useAuth } from "../lib/auth.tsx";
 import { incidentsApi } from "../lib/client.ts";
 import { Counter } from "@/components/base/badges/counter";
 import { Toaster } from "@/components/base/toast/toast";
-import CommandPalette from "./CommandPalette.tsx";
+/* Batch 8: the palette (framer-motion included) loads on first
+ * open intent instead of riding in the entry chunk. */
+const CommandPalette = lazy(() => import("./CommandPalette.tsx"));
 
 function sidebarNavClass({ isActive }: { isActive: boolean }, collapsed: boolean) {
   return `flex items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm ${
@@ -170,9 +172,46 @@ export default function Layout() {
     });
   };
 
+  const [paletteMounted, setPaletteMounted] = useState(false);
+
+  /* First open: mount the lazy palette and leave a flag it reads
+   * on mount — a timed dispatch would race the chunk load and
+   * lose the open (found in Batch 8 verification). Later opens
+   * use the event, whose listener exists by then. */
   const openPalette = () => {
+    if (!paletteMounted) {
+      (window as unknown as Record<string, unknown>).__devatlasPalettePending =
+        true;
+      setPaletteMounted(true);
+      return;
+    }
     window.dispatchEvent(new Event("devatlas:open-palette"));
   };
+
+  /* Warm the palette chunk on hover/focus so the first open is
+   * instant, without paying for it on first paint. */
+  const preloadPalette = () => {
+    void import("./CommandPalette.tsx");
+  };
+
+  /* Cmd/Ctrl+K before the palette has ever mounted: mount it and
+   * open once its listeners attach. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!paletteMounted) {
+          e.preventDefault();
+          openPalette();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // openPalette is stable enough for this listener's lifetime:
+    // it only reads paletteMounted, which is the dep that
+    // re-attaches the listener.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paletteMounted]);
 
   const handleLogout = async () => {
     await logout();
@@ -284,6 +323,8 @@ export default function Layout() {
           <button
             type="button"
             onClick={openPalette}
+            onMouseEnter={preloadPalette}
+            onFocus={preloadPalette}
             title={collapsed ? "Search (Ctrl+K)" : undefined}
             className={`flex w-full items-center gap-3 rounded-md border border-line bg-white/[0.03] px-3 py-2 text-sm text-muted hover:bg-white/[0.06] hover:text-ink ${
               collapsed ? "justify-center px-2" : ""
@@ -393,6 +434,8 @@ export default function Layout() {
             <button
               type="button"
               onClick={openPalette}
+              onMouseEnter={preloadPalette}
+              onFocus={preloadPalette}
               title="Search (Ctrl+K)"
               aria-label="Search"
               className="rounded-md border border-line bg-transparent p-2 text-ink hover:bg-white/[0.05]"
@@ -418,7 +461,11 @@ export default function Layout() {
       <footer className="border-t border-line py-4 text-center text-xs text-muted">
         DevAtlas v1 — monitoring only
       </footer>
-      <CommandPalette />
+      {paletteMounted ? (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      ) : null}
       <Toaster position="bottom-right" />
     </div>
   );

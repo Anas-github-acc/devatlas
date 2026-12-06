@@ -1,88 +1,182 @@
 # DevAtlas
 
-All your projects, one view. A private dashboard that monitors every
-project you build — status, deploys, repos and activity in one place.
+All your projects, one view. A private monitoring dashboard for
+everything you build — live status, response times, incidents,
+deploys, commits and a combined activity timeline, plus a local
+agent that watches services running on your own laptop.
 
-- **Frontend:** React + Vite + TypeScript (Vercel)
-- **Backend:** FastAPI + PostgreSQL (Render)
-- **Database:** Neon Postgres
+![Overview](docs/screenshots/overview.png)
 
-## Batches
+## What it does
 
-- **Batch 1 — Foundation (done):** repo, FastAPI + React structure,
-  auth (security checklist), Neon DB, project CRUD, 10 inventory
-  projects verified. Verification: register/login DB-backed probe
-  passes; all 10 projects saved with real URLs.
-- **Batch 2 — Status engine:** poller, health check, cold-start
-  retry, checks table, uptime (+ external cron ping to wake the
-  Render backend).
-- **Batch 3 — Overview UI:** dark navy dashboard, project cards,
-  status colours, mobile view, CSS 3D motion (FleetFlow style),
-  stale-project indicator.
-- **Batch 4 — Incidents:** auto-open/close, banner, history, daily
-  summary.
-- **Batch 5 — Integrations:** Vercel + Render deploy feed, GitHub
-  repo feed, token encryption.
-- **Batch 6 — Detail + Activity:** project detail page,
-  response-time graph, combined timeline, quick links.
-- **Batch 7 — Local agent:** laptop agent script (n8n, Canvix,
-  order-app reports; "laptop off" state).
-- **Batch 8 — Launch polish:** Lighthouse 90+ target, error states,
-  README; v1 "done" after 7 days of own use.
+- **Status engine** — every project with a URL is probed on its
+  own interval. A slow first answer gets one long wake-up retry,
+  so a sleeping free-tier backend reads "Cold start — woke in
+  42 s", never "down". Responses over 2 s are "Slow"; the
+  threshold is shown in the UI, not hidden.
+- **Overview** — live / slow / down / unverified / no-URL /
+  local buckets, a status-mix bar, per-project response bars and
+  sparklines, 90-day uptime strips. Every number comes from real
+  check rows; a project with no data says so.
+- **Project detail** — response-time graph (24 h raw points,
+  7 d / 30 d hourly avg + p95 buckets) with the slow threshold
+  drawn, down periods shaded, slow segments in amber, and gaps
+  where nothing was measured — never drawn as zero. Deploy and
+  commit sections, incident history, quick links.
+- **Incidents** — open automatically after 2 consecutive down
+  checks (or 3 slow), escalate slow → down, auto-resolve on
+  recovery. Acknowledge / resolve by hand when you know better.
+- **Activity** — one timeline across all projects: incidents,
+  status flips, deploys, commits.
+- **Integrations** — GitHub sync (latest commits per repo) and
+  Render deploy sync. Both show honest "not configured" states
+  until you add keys.
+- **Local agent** — services on your laptop (n8n, wacrm, Canvix,
+  DevAtlas itself…) can't be probed from outside, so a small
+  stdlib-only Python agent on the laptop reports their health
+  every minute. They become first-class projects: same badges,
+  incidents and activity. When the laptop is off they read
+  **Laptop off** — grey, never down.
+- **Flap-damping** (opt-in, Settings → Monitoring) — a status
+  must persist for N consecutive checks before badges and
+  Activity treat it as real, so a service answering 1.9 s /
+  2.1 s around the slow threshold stops flip-flopping. Off by
+  default; incidents are unaffected.
+- **Retention** — raw checks are kept 35 days, then rolled into
+  hourly aggregates, so 90-day uptime strips keep their history
+  while the checks table stays bounded.
 
-**AI features** (Khalid's call, 2026-11-30): DevAtlas WILL have AI
-features — batch placement to be decided after v1 monitoring is
-proven. Not in Batch 1.
+![Project detail](docs/screenshots/rung-detail.png)
 
-**Design:** navy `#0F172A`, sky blue `#38BDF8`, white `#F8FAFC`.
-Normal Inter/system typography, no AI look: solid colours, no
-gradients, no emojis in the UI. Motion is CSS 3D transforms
-(perspective/tilt/depth) + GPU-cheap transform/opacity only — no
-three.js/WebGL (Rung's hero proved the cost).
+## Stack
 
-## Batch 2 — status engine (done 2026-11-30)
+- **Frontend:** React + Vite + TypeScript, Tailwind, Recharts
+  (detail graph + Analytics only — the Overview's bars and
+  sparklines are hand-rolled, so first paint stays light)
+- **Backend:** FastAPI + SQLAlchemy + Alembic, in-process poller
+- **Database:** PostgreSQL (Neon)
+- **Design:** indigo `#5E6AD2` on slate-950, Inter + JetBrains
+  Mono (self-hosted), CSS 3D / GPU-cheap motion only — no
+  three.js/WebGL, no AI look
 
-Poller inside the FastAPI backend (30 s tick): health checks for
-every project with a URL, cold-start retry (15 s first try, one
-60 s wake-up retry — a slow first response is logged
-"Cold start - woke in Xs", never marked down), checks table,
-uptime over 24 h / 7 d / 30 d from real rows. Rung is checked
-every 2 min, everything else every 5 min. A GitHub Actions
-workflow (`.github/workflows/keep-alive.yml`) pings the backend
-every 5 min once `DEVATLAS_API_URL` is set after the Render
-deploy. Live probe (`backend/scripts/probe_batch2.py`) passed:
-SaveClip proved a real cold-start ("woke in 18.5s"), Swift
-Logistics and n8n honestly recorded down. Tests: 43 passed
-(Batch 1's 21 + Batch 2's 22).
+## Running it
 
-## Local dev
+Prerequisites: Python 3.12+, Node 20+, a PostgreSQL database.
 
-```bash
-# Backend (http://localhost:8000)
+Backend:
+
+```powershell
 cd backend
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-pip install -r requirements-test.txt
-uvicorn app.main:app --reload --port 8000
-
-# Frontend (http://localhost:5173)
-cd frontend
-npm install
-npm run dev
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env` and fill in `DATABASE_URL` (Neon pooled
-URL) and a strong `SECRET_KEY`. Never commit `.env`.
+Create `.env` in the repo root (never commit it):
 
-## Security (automatic, every batch)
+```
+DATABASE_URL=postgresql+psycopg://…   # Neon pooled URL
+SECRET_KEY=…                          # long random string; backend refuses to boot without it
+DEVATLAS_OWNER_EMAIL=you@example.com
+DEVATLAS_OWNER_PASSWORD=…             # seeds the owner account on first boot
+RENDER_API_KEY=…                      # optional: enables Render deploy sync
+```
 
-Email verification enforced; login rate limiting + lockout; optional
-TOTP 2FA (authenticator app, never SMS); rate limits on every
-sensitive endpoint; input validation; security headers (HSTS, CSP
-frame-ancestors 'none', X-Content-Type-Options); fail-fast
-SECRET_KEY; refresh-token reuse revokes the whole family; no
-email/enumeration oracle; HttpOnly cookies + CSRF (same method as
-Rung); pinned deps; non-root container; no secrets in code/bundle/
-logs; DB-backed probes after every deploy. API keys encrypted at
-rest; tokens shown as last 4 chars only.
+Then:
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Migrations run automatically on startup (Alembic). The poller
+starts with the app — no separate worker.
+
+Frontend:
+
+```powershell
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, /api proxied to :8000
+```
+
+On Windows, `start-backend.bat` / `start-frontend.bat` /
+`start-local-agent.bat` in the repo root start each piece.
+
+## Local agent setup
+
+1. In DevAtlas: **Settings → Local agent → Create agent**. The
+   token is shown once — only its SHA-256 hash is stored.
+2. Add the services the agent should probe (name, host, port,
+   health path). Each becomes a local project, or link an
+   existing local-only project. Tip: use host `localhost` for
+   services bound to IPv6 `::1` (Vite does this) — `127.0.0.1`
+   won't reach them.
+3. On the laptop: copy `local-agent/devatlas-agent.example.json`
+   to `local-agent/devatlas-agent.json`, paste the token, and
+   list the same service slugs. The real config is git-ignored.
+4. Run `start-local-agent.bat` (or
+   `py -X utf8 local-agent/devatlas_agent.py`). The agent probes
+   every 60 s, backs off when the backend is unreachable, and
+   never crash-loops. `local-agent/agent.log` has its output.
+
+To start the agent at logon, register a scheduled task
+(optional, your call):
+
+```powershell
+Register-ScheduledTask -TaskName "DevAtlas Agent" `
+  -Action (New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c D:\Projects\mission-control\start-local-agent.bat") `
+  -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
+  -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+```
+
+![Local agent settings](docs/screenshots/settings-agent.png)
+
+## Render deploy sync
+
+Deploy sections stay honestly empty until configured:
+
+1. Create a Render API key (Render dashboard → Account Settings
+   → API Keys) and put it in `.env` as `RENDER_API_KEY`.
+2. In each project's **Integrations** settings, save the Render
+   service ID (`srv-…`).
+3. Use **Sync now** — the last 10 deploys appear on the detail
+   page and in Activity.
+
+GitHub sync needs no key for public repos (rate-limited);
+link a repo URL in Edit and sync.
+
+## Security
+
+Email verification, login rate limiting + lockout, optional
+TOTP 2FA (no SMS), HttpOnly cookie sessions with CSRF
+double-submit + Origin checks, refresh-token reuse revocation,
+rate limits on every sensitive endpoint, input validation,
+security headers, fail-fast `SECRET_KEY`, agent tokens stored
+as SHA-256 hashes only, no secrets in code or logs. The agent
+report endpoint authenticates with a bearer token (no ambient
+authority, so CSRF does not apply there).
+
+## Tests
+
+```powershell
+cd backend
+.venv\Scripts\python.exe -m pytest tests/ -q
+```
+
+141 tests cover auth, the poller, incidents, integrations,
+activity, the local agent, flap-damping and rollups.
+
+## Performance
+
+Production build, Lighthouse (simulated mobile throttling,
+authenticated): Overview **93**, project detail **92**, login
+**93**; Accessibility **100**, Best Practices **100** on all
+three. Entry chunk 147 kB; Recharts (446 kB) loads only on the
+detail page and Analytics tab. `robots.txt` disallows indexing
+— this is a private dashboard.
+
+## Status
+
+Batches 1–8 complete: foundation, status engine, overview UI,
+incidents, integrations, detail + activity, local agent, launch
+polish. v1 is "done" after 7 days of own use. AI features are
+planned for a later batch, after v1 monitoring is proven.

@@ -149,8 +149,18 @@ def write_check(db, project: Project, outcome: dict,
     db.add(row)
     db.flush()  # the incident rules query the check stream incl. this row
     incidents.evaluate(db, project, row)
-    activity.emit_status_transition(
-        db, project, prev.result if prev else None, row)
+    # Batch 8: flap-damping is opt-in per owner. Off (default)
+    # keeps the exact pre-Batch-8 transition rule; on, Activity
+    # only hears about confirmed group changes.
+    from .models import User
+
+    owner = db.get(User, project.user_id)
+    if owner is not None and owner.flap_damping_enabled:
+        activity.emit_status_transition_damped(
+            db, project, row, owner.flap_confirm_checks)
+    else:
+        activity.emit_status_transition(
+            db, project, prev.result if prev else None, row)
     if outcome["result"] in RESULTS_UP and not project.verified:
         project.verified = True
         who = "local agent" if source == "agent" else "poller"
@@ -316,6 +326,22 @@ def uptime_days(db, project_id: int, days: int) -> list:
         if isinstance(day, str):
             day = date.fromisoformat(day)
         per_day.setdefault(day, {})[result] = count
+    # Batch 8: days older than the raw retention window live in
+    # hourly rollups. Rolled hours and surviving raw rows are
+    # disjoint (rollup deletes its raw rows), so counts simply add.
+    from .models import CheckRollup
+
+    rollups = (db.query(CheckRollup)
+               .filter(CheckRollup.project_id == project_id,
+                       CheckRollup.hour_start
+                       >= datetime.combine(start, time.min))
+               .all())
+    for r in rollups:
+        counts = per_day.setdefault(r.hour_start.date(), {})
+        counts["up"] = counts.get("up", 0) + r.up_count
+        counts["slow"] = counts.get("slow", 0) + r.slow_count
+        counts["cold-start"] = counts.get("cold-start", 0) + r.cold_count
+        counts["down"] = counts.get("down", 0) + r.down_count
     out = []
     for i in range(days):
         d = start + timedelta(days=i)
@@ -341,18 +367,93 @@ def uptime_days(db, project_id: int, days: int) -> list:
     return out
 
 
+# ---------- retention rollup (Batch 8) -----------------------------------
+# Raw checks are kept 35 days — beyond every raw reader (uptime
+# max 720 h = 30 d, series max 30 d). Older complete hours roll
+# into check_rollups so 90-day uptime strips keep their history
+# while the checks table stays bounded.
+RETENTION_DAYS = 35
+
+
+def rollup_old_checks(db, now=None) -> dict:
+    """Roll every complete hour older than RETENTION_DAYS into
+    check_rollups and delete its raw rows. Idempotent: an hour
+    that already has a rollup just loses its raw rows. Returns
+    {"hours": n, "purged": m}."""
+    from datetime import timedelta
+
+    from .models import CheckRollup
+
+    now = now or utcnow_naive()
+    cutoff = (now - timedelta(days=RETENTION_DAYS)).replace(
+        minute=0, second=0, microsecond=0)
+    rows = (db.query(Check.project_id, Check.checked_at, Check.result,
+                     Check.response_ms)
+            .filter(Check.checked_at < cutoff)
+            .all())
+    if not rows:
+        return {"hours": 0, "purged": 0}
+    agg: dict = {}
+    for pid, checked_at, result, ms in rows:
+        hour = checked_at.replace(minute=0, second=0, microsecond=0)
+        a = agg.setdefault((pid, hour), {
+            "up_count": 0, "slow_count": 0, "cold_count": 0,
+            "down_count": 0, "ms_sum": 0, "ms_count": 0})
+        if result == "up":
+            a["up_count"] += 1
+        elif result == "slow":
+            a["slow_count"] += 1
+        elif result == "cold-start":
+            a["cold_count"] += 1
+        elif result == "down":
+            a["down_count"] += 1
+        if ms is not None:
+            a["ms_sum"] += ms
+            a["ms_count"] += 1
+    existing = {(r.project_id, r.hour_start) for r in
+                db.query(CheckRollup.project_id, CheckRollup.hour_start)
+                .filter(CheckRollup.hour_start < cutoff).all()}
+    for (pid, hour), a in agg.items():
+        if (pid, hour) not in existing:
+            db.add(CheckRollup(project_id=pid, hour_start=hour, **a))
+    purged = (db.query(Check)
+              .filter(Check.checked_at < cutoff)
+              .delete(synchronize_session=False))
+    db.commit()
+    return {"hours": len(agg), "purged": purged}
+
+
 # ---------- background loop (started from the app lifespan) ---------------
 _poller_task: asyncio.Task | None = None
+_last_rollup_at = None
 
 
 async def _poller_loop() -> None:
+    from datetime import timedelta
+
     from . import audit
 
+    global _last_rollup_at
     while True:
         try:
             await run_poll_cycle()
         except Exception as exc:  # noqa: BLE001 — the loop must not die
             audit.log("poller.cycle_failed", detail=str(exc)[:200])
+        # Retention rollup at most hourly; a restart just re-scans
+        # once (idempotent), never double-counts.
+        now = utcnow_naive()
+        if (_last_rollup_at is None
+                or now - _last_rollup_at >= timedelta(hours=1)):
+            _last_rollup_at = now
+            try:
+                with SessionLocal() as db:
+                    out = rollup_old_checks(db, now=now)
+                if out["purged"]:
+                    audit.log(
+                        "poller.rollup",
+                        detail=f"hours={out['hours']} purged={out['purged']}")
+            except Exception as exc:  # noqa: BLE001
+                audit.log("poller.rollup_failed", detail=str(exc)[:200])
         await asyncio.sleep(TICK_S)
 
 

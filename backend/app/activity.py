@@ -94,13 +94,64 @@ def emit_status_transition(db: Session, project: Project,
     cur = result_group(check.result)
     if prev is None or cur is None or prev == cur:
         return
-    if cur == "down":
+    _emit_group(db, project, cur, check)
+
+
+def confirmed_group(db: Session, project_id: int, confirm_checks: int,
+                    exclude_check_id: int | None = None) -> str | None:
+    """Batch 8 flap-damping: the newest status group that has
+    persisted for at least `confirm_checks` consecutive checks.
+
+    Derived from the check stream (no stored state): scan newest
+    first, build runs of equal groups, and the first run long
+    enough is the confirmed group. A single slow check inside an
+    ok stream never confirms "slow", so near-threshold flapping
+    (2.0 s vs 2.1 s) stops spamming Activity. not_checked rows
+    carry no signal and neither confirm nor break a run. Returns
+    None when no run is long enough yet (new project)."""
+    from .models import Check
+
+    q = db.query(Check.result).filter_by(project_id=project_id)
+    if exclude_check_id is not None:
+        q = q.filter(Check.id != exclude_check_id)
+    rows = (q.order_by(Check.checked_at.desc(), Check.id.desc())
+            .limit(500).all())
+    runs: list = []
+    for (result,) in rows:
+        g = result_group(result)
+        if g is None:
+            continue
+        if runs and runs[-1][0] == g:
+            runs[-1][1] += 1
+        else:
+            runs.append([g, 1])
+    for g, count in runs:
+        if count >= confirm_checks:
+            return g
+    return None
+
+
+def emit_status_transition_damped(db: Session, project: Project, check,
+                                  confirm_checks: int) -> None:
+    """Flap-damped transition: emit only when the CONFIRMED group
+    changes. The first confirmation sets the baseline silently,
+    mirroring the undamped first-check rule."""
+    before = confirmed_group(db, project.id, confirm_checks,
+                             exclude_check_id=check.id)
+    after = confirmed_group(db, project.id, confirm_checks)
+    if before is None or after is None or before == after:
+        return
+    _emit_group(db, project, after, check)
+
+
+def _emit_group(db: Session, project: Project, group: str, check) -> None:
+    if group == "down":
         detail = (f"HTTP {check.status_code}" if check.status_code
                   else (check.note or "no response"))
         emit(db, project, "status_down",
              f"{project.name} check failed", detail,
              ref_id=check.id, occurred_at=check.checked_at)
-    elif cur == "slow":
+    elif group == "slow":
         detail = (f"{check.response_ms} ms"
                   if check.response_ms is not None else None)
         emit(db, project, "status_slow",

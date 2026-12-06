@@ -40,6 +40,12 @@ const RANGES: { id: SeriesRange; label: string }[] = [
 interface ChartPoint {
   t: number;
   value: number | null;
+  /* Batch 8 segment coloring: the line is indigo at/below the
+   * slow threshold and amber above it. Two series with bridge
+   * points at crossings keep the line continuous without
+   * inventing data. */
+  okValue: number | null;
+  slowValue: number | null;
   p95: number | null;
   checks: number;
   up: number;
@@ -48,9 +54,30 @@ interface ChartPoint {
   result?: string;
 }
 
+function withSegments(points: ChartPoint[], threshold: number): ChartPoint[] {
+  return points.map((p, i) => {
+    if (p.value === null) return { ...p, okValue: null, slowValue: null };
+    const slow = p.value > threshold;
+    // Bridge: if a neighbour sits on the other side, this point
+    // belongs to both series so the two lines meet here.
+    const prev = points[i - 1];
+    const next = points[i + 1];
+    const crosses =
+      (prev?.value != null && (prev.value > threshold) !== slow) ||
+      (next?.value != null && (next.value > threshold) !== slow);
+    return {
+      ...p,
+      okValue: !slow || crosses ? p.value : null,
+      slowValue: slow || crosses ? p.value : null,
+    };
+  });
+}
+
 function toChartPoints(series: CheckSeries): ChartPoint[] {
+  const base = { okValue: null, slowValue: null };
   if (!series.bucketed) {
     return (series.points as SeriesRawPoint[]).map((p) => ({
+      ...base,
       t: new Date(p.t).getTime(),
       value: p.ms,
       p95: null,
@@ -62,6 +89,7 @@ function toChartPoints(series: CheckSeries): ChartPoint[] {
     }));
   }
   return (series.points as SeriesBucket[]).map((b) => ({
+    ...base,
     t: new Date(b.t).getTime(),
     value: b.avg_ms,
     p95: b.p95_ms,
@@ -144,45 +172,93 @@ function fullTime(t: number): string {
   }).format(new Date(t));
 }
 
+const RESULT_CHIP: Record<string, string> = {
+  up: "bg-emerald-950 text-emerald-300",
+  slow: "bg-amber-950 text-amber-300",
+  "cold-start": "bg-sky-950 text-sky-300",
+  down: "bg-red-950 text-red-300",
+};
+
 function ChartTooltip({
   active,
   payload,
   bucketed,
+  cap,
 }: {
   active?: boolean;
   payload?: Array<{ payload: ChartPoint }>;
   bucketed: boolean;
+  cap: number;
 }) {
   if (!active || !payload || payload.length === 0) return null;
   const p = payload[0].payload;
+  const clippedHere = p.value !== null && p.value > cap;
   return (
-    <div className="rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 shadow-lg">
-      <p className="text-caption-1-medium text-text-tertiary">
-        {fullTime(p.t)}
-        {bucketed ? " · 1 h bucket" : ""}
-      </p>
+    <div className="min-w-44 rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 shadow-xl">
+      <div className="flex items-center gap-2">
+        <p className="text-caption-1-medium text-text-tertiary">
+          {fullTime(p.t)}
+          {bucketed ? " · 1 h bucket" : ""}
+        </p>
+        {p.result ? (
+          <span
+            className={cx(
+              "rounded-full px-1.5 py-px text-[10px] font-medium",
+              RESULT_CHIP[p.result] ?? "bg-panel-2 text-muted",
+            )}
+          >
+            {p.result}
+          </span>
+        ) : null}
+      </div>
       {p.value !== null ? (
-        <p className="mt-0.5 font-mono text-body-medium text-text-primary">
-          {bucketed ? "avg " : ""}
+        <p className="mt-1 font-mono text-base font-medium text-text-primary">
+          {bucketed ? (
+            <span className="text-caption-1-medium text-text-tertiary">
+              avg{" "}
+            </span>
+          ) : null}
           {formatResponseMs(p.value)}
           {p.p95 !== null ? (
-            <span className="text-text-secondary">
+            <span className="text-body-regular text-text-secondary">
               {" "}
               · p95 {formatResponseMs(p.p95)}
             </span>
           ) : null}
         </p>
       ) : (
-        <p className="mt-0.5 text-body-medium text-text-primary">
+        <p className="mt-1 text-body-medium text-text-primary">
           No measured response
         </p>
       )}
-      <p className="mt-0.5 text-caption-1-medium text-text-secondary">
-        {p.checks} check{p.checks === 1 ? "" : "s"}
-        {p.down > 0 ? ` · ${p.down} down` : ""}
-        {p.slow > 0 ? ` · ${p.slow} slow` : ""}
-        {p.result ? ` · ${p.result}` : ""}
+      <p className="mt-1 flex flex-wrap items-center gap-x-2.5 text-caption-1-medium text-text-secondary">
+        <span>
+          {p.checks} check{p.checks === 1 ? "" : "s"}
+        </span>
+        {p.up > 0 ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            {p.up} up
+          </span>
+        ) : null}
+        {p.slow > 0 ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            {p.slow} slow
+          </span>
+        ) : null}
+        {p.down > 0 ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+            {p.down} down
+          </span>
+        ) : null}
       </p>
+      {clippedHere ? (
+        <p className="mt-1 text-caption-1-medium text-text-tertiary">
+          Above the {formatResponseMs(cap)} axis cap — exact value above.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -260,6 +336,10 @@ export default function ResponseChart({
   }, [points]);
 
   const threshold = series?.slow_threshold_ms ?? 2000;
+  const chartPoints = useMemo(
+    () => withSegments(points, threshold),
+    [points, threshold],
+  );
   const hasData = points.some((p) => p.checks > 0);
   const cap = yCap(points, threshold);
   const dataMax = Math.max(
@@ -267,6 +347,12 @@ export default function ResponseChart({
     ...points.map((p) => Math.max(p.value ?? 0, p.p95 ?? 0)),
   );
   const clipped = dataMax > cap;
+  /* Deliberate ticks: baseline, mid, the slow threshold (amber),
+   * and the cap — four labels the eye can actually use. */
+  const yTicks = useMemo(() => {
+    const raw = [0, Math.round(threshold / 2), threshold, cap];
+    return [...new Set(raw.filter((v) => v <= cap))].sort((a, b) => a - b);
+  }, [threshold, cap]);
 
   return (
     <div>
@@ -294,7 +380,8 @@ export default function ResponseChart({
           ))}
         </div>
         <p className="text-caption-1-medium text-text-tertiary">
-          <span className="text-amber-400">- -</span> slow over{" "}
+          <span className="text-[#828fff]">—</span> fast ·{" "}
+          <span className="text-amber-400">—</span> over{" "}
           {formatResponseMs(threshold)}
           {spans.length > 0 ? (
             <>
@@ -325,13 +412,22 @@ export default function ResponseChart({
 
       {loading ? (
         <div
-          className="flex h-[260px] items-center justify-center rounded-2xl bg-background-secondary-default text-body-regular text-text-tertiary"
+          className="flex h-[280px] items-end gap-1.5 rounded-2xl bg-background-secondary-default px-6 pt-10 pb-8"
           aria-label="Loading response times"
+          role="status"
         >
-          Loading response times…
+          {[38, 52, 44, 63, 48, 70, 55, 42, 60, 47, 66, 50, 58, 45, 62, 52].map(
+            (h, i) => (
+              <span
+                key={i}
+                className="flex-1 animate-pulse rounded-t bg-white/[0.07]"
+                style={{ height: `${h}%`, animationDelay: `${i * 70}ms` }}
+              />
+            ),
+          )}
         </div>
       ) : error ? (
-        <div className="flex h-[260px] flex-col items-center justify-center gap-3 rounded-2xl bg-background-tertiary-error px-4 text-center">
+        <div className="flex h-[280px] flex-col items-center justify-center gap-3 rounded-2xl bg-background-tertiary-error px-4 text-center">
           <p className="text-body-medium text-text-primary">{error}</p>
           <button
             type="button"
@@ -342,7 +438,7 @@ export default function ResponseChart({
           </button>
         </div>
       ) : !hasData ? (
-        <div className="flex h-[260px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-background-secondary-default px-4 text-center">
+        <div className="flex h-[280px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-background-secondary-default px-4 text-center">
           <p className="text-body-medium text-text-primary">
             No checks in this range
           </p>
@@ -352,19 +448,24 @@ export default function ResponseChart({
           </p>
         </div>
       ) : (
-        <ResponsiveContainer width="100%" height={260}>
+        <ResponsiveContainer width="100%" height={280}>
           <ComposedChart
-            data={points}
-            margin={{ top: 8, right: 12, bottom: 0, left: 4 }}
+            data={chartPoints}
+            margin={{ top: 10, right: 14, bottom: 2, left: 2 }}
           >
             <defs>
               <linearGradient id="respFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#5e6ad2" stopOpacity={0.45} />
-                <stop offset="100%" stopColor="#5e6ad2" stopOpacity={0.04} />
+                <stop offset="0%" stopColor="#5e6ad2" stopOpacity={0.42} />
+                <stop offset="55%" stopColor="#5e6ad2" stopOpacity={0.14} />
+                <stop offset="100%" stopColor="#5e6ad2" stopOpacity={0.02} />
+              </linearGradient>
+              <linearGradient id="respFillSlow" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.30} />
+                <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.03} />
               </linearGradient>
             </defs>
             <CartesianGrid
-              stroke="rgba(255,255,255,0.06)"
+              stroke="rgba(255,255,255,0.05)"
               vertical={false}
             />
             <XAxis
@@ -372,23 +473,52 @@ export default function ResponseChart({
               type="number"
               domain={["dataMin", "dataMax"]}
               tickFormatter={tickFormatter(range)}
-              tick={{ fill: "#94a3b8", fontSize: 11 }}
+              tick={{
+                fill: "#7d8aa5",
+                fontSize: 11,
+                fontFamily: "ui-monospace, monospace",
+              }}
               axisLine={{ stroke: "rgba(255,255,255,0.10)" }}
               tickLine={false}
-              minTickGap={48}
+              tickMargin={8}
+              minTickGap={56}
             />
             <YAxis
+              ticks={yTicks}
               tickFormatter={(v: number) => formatResponseMs(v)}
-              tick={{ fill: "#94a3b8", fontSize: 11 }}
+              tick={(props: {
+                x?: string | number;
+                y?: string | number;
+                payload?: { value: number };
+              }) => (
+                <text
+                  x={props.x}
+                  y={props.y}
+                  dy={4}
+                  textAnchor="end"
+                  fontSize={11}
+                  fontFamily="ui-monospace, monospace"
+                  fill={
+                    props.payload?.value === threshold ? "#fbbf24" : "#7d8aa5"
+                  }
+                >
+                  {formatResponseMs(props.payload?.value ?? 0)}
+                </text>
+              )}
               axisLine={false}
               tickLine={false}
-              width={56}
+              width={58}
               domain={[0, cap]}
               allowDataOverflow
             />
             <Tooltip
-              content={<ChartTooltip bucketed={series?.bucketed ?? false} />}
-              cursor={{ stroke: "rgba(130,143,255,0.35)" }}
+              content={
+                <ChartTooltip bucketed={series?.bucketed ?? false} cap={cap} />
+              }
+              cursor={{
+                stroke: "rgba(130,143,255,0.45)",
+                strokeDasharray: "3 3",
+              }}
             />
             {spans.map((s, i) => (
               <ReferenceArea
@@ -397,45 +527,72 @@ export default function ResponseChart({
                 x2={s.x2}
                 fill="#f87171"
                 fillOpacity={0.10}
-                stroke="none"
+                stroke="#f87171"
+                strokeOpacity={0.25}
               />
             ))}
             <ReferenceLine
               y={threshold}
               stroke="#fbbf24"
               strokeDasharray="5 4"
-              strokeOpacity={0.7}
+              strokeOpacity={0.65}
               label={{
                 value: `Slow > ${formatResponseMs(threshold)}`,
                 position: "insideTopRight",
                 fill: "#fbbf24",
                 fontSize: 11,
+                fontFamily: "ui-monospace, monospace",
               }}
             />
             <Area
-              type="linear"
-              dataKey="value"
+              type="monotone"
+              dataKey="okValue"
               stroke="#828fff"
-              strokeWidth={2}
+              strokeWidth={2.25}
               fill="url(#respFill)"
               connectNulls={false}
               dot={false}
-              activeDot={{ r: 3.5, fill: "#828fff", stroke: "#020617" }}
+              activeDot={{
+                r: 4,
+                fill: "#828fff",
+                stroke: "#0b1120",
+                strokeWidth: 2,
+              }}
               isAnimationActive
-              animationDuration={500}
+              animationDuration={650}
+              animationEasing="ease-out"
+            />
+            <Area
+              type="monotone"
+              dataKey="slowValue"
+              stroke="#fbbf24"
+              strokeWidth={2.25}
+              fill="url(#respFillSlow)"
+              connectNulls={false}
+              dot={false}
+              activeDot={{
+                r: 4,
+                fill: "#fbbf24",
+                stroke: "#0b1120",
+                strokeWidth: 2,
+              }}
+              isAnimationActive
+              animationDuration={650}
+              animationEasing="ease-out"
             />
             {series?.bucketed ? (
               <Line
-                type="linear"
+                type="monotone"
                 dataKey="p95"
                 stroke="#c7d2fe"
                 strokeWidth={1.25}
                 strokeDasharray="3 3"
-                strokeOpacity={0.75}
+                strokeOpacity={0.7}
                 dot={false}
                 connectNulls={false}
                 isAnimationActive
-                animationDuration={500}
+                animationDuration={650}
+                animationEasing="ease-out"
               />
             ) : null}
           </ComposedChart>

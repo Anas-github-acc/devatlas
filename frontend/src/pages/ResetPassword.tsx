@@ -35,7 +35,7 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="auth-page">
+    <main className="auth-page">
       <div className="border-shell narrow">
         <div className="auth-card-simple">
           <div className="auth-brand">
@@ -98,6 +98,6 @@ export default function ResetPassword() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

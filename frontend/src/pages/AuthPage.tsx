@@ -440,7 +440,7 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="auth-page">
+    <main className="auth-page">
       <StoryPanel />
       <section className="auth-side">
         <div className="auth-side-top">
@@ -675,6 +675,6 @@ export default function AuthPage() {
           DevAtlas v1 — monitoring only
         </p>
       </section>
-    </div>
+    </main>
   );
 }

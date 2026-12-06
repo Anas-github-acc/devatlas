@@ -217,6 +217,10 @@ export interface ProjectStatus {
   check_url: string | null;
   /* Batch 7: present when a local agent monitors this project. */
   local: LocalInfo | null;
+  /* Batch 8: flap-damping confirmed group ("ok" | "slow" |
+   * "down"), null when damping is off or nothing is confirmed
+   * yet — the badge then follows the latest check. */
+  confirmed_group: "ok" | "slow" | "down" | null;
 }
 
 export interface OverviewSummary {
@@ -702,5 +706,23 @@ export const agentsApi = {
   removeService: (agentId: number, serviceId: number) =>
     api<{ ok: boolean }>(`/api/v1/agents/${agentId}/services/${serviceId}`, {
       method: "DELETE",
+    }),
+};
+
+/* ------------------------------------------------------------------ */
+/* Monitoring settings (Batch 8 flap-damping)                          */
+/* ------------------------------------------------------------------ */
+
+export interface MonitoringSettings {
+  flap_damping_enabled: boolean;
+  flap_confirm_checks: number;
+}
+
+export const monitoringApi = {
+  get: () => api<MonitoringSettings>("/api/v1/settings/monitoring"),
+  put: (body: MonitoringSettings) =>
+    api<MonitoringSettings>("/api/v1/settings/monitoring", {
+      method: "PUT",
+      body,
     }),
 };

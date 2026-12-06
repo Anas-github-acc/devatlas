@@ -1,0 +1,4 @@
+# DevAtlas is a private monitoring dashboard — nothing here is
+# meant for search indexes.
+User-agent: *
+Disallow: /

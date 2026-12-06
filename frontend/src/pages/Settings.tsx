@@ -5,6 +5,7 @@ import { ApiError, authApi } from "../lib/client.ts";
 import { useAuth } from "../lib/auth.tsx";
 import { ErrorBox, Field, NoteBox, buttonPrimary, buttonSecondary, inputClass } from "../components/ui.tsx";
 import LocalAgentSection from "../components/settings/LocalAgentSection.tsx";
+import MonitoringSection from "../components/settings/MonitoringSection.tsx";
 
 export default function Settings() {
   const { user, logout } = useAuth();
@@ -162,6 +163,9 @@ export default function Settings() {
 
       {/* Local agent (Batch 7) */}
       <LocalAgentSection />
+
+      {/* Monitoring / flap-damping (Batch 8) */}
+      <MonitoringSection />
 
       <section className="mb-6 rounded-lg border border-line bg-raised p-6">
         <h2 className="mb-2 text-base font-medium text-ink">

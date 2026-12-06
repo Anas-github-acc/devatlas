@@ -49,6 +49,12 @@ class User(Base):
     # Email verified via a code at signup; TOTP 2FA is optional.
     email_verified = Column(Boolean, nullable=False, default=False)
     totp_enabled = Column(Boolean, nullable=False, default=False)
+    # Batch 8 flap-damping (opt-in): when enabled, a status group
+    # must persist for flap_confirm_checks consecutive checks
+    # before badges/buckets/activity treat it as real. Default
+    # off = pre-Batch-8 semantics exactly.
+    flap_damping_enabled = Column(Boolean, nullable=False, default=False)
+    flap_confirm_checks = Column(Integer, nullable=False, default=2)
     created_at = Column(DateTime, default=_now, nullable=False)
 
 
@@ -439,4 +445,33 @@ class LocalService(Base):
 
     __table_args__ = (
         UniqueConstraint("agent_id", "slug"),
+    )
+
+
+class CheckRollup(Base):
+    """Hourly aggregate of purged check rows (Batch 8 retention).
+
+    Raw checks are kept 35 days; older complete hours are rolled
+    into one row per project+hour and the raw rows deleted, so the
+    checks table stays bounded while 90-day uptime strips keep
+    their history. ms_sum/ms_count preserve the average response
+    time for the hour.
+    """
+
+    __tablename__ = "check_rollups"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    hour_start = Column(DateTime, nullable=False)
+    up_count = Column(Integer, nullable=False, default=0)
+    slow_count = Column(Integer, nullable=False, default=0)
+    cold_count = Column(Integer, nullable=False, default=0)
+    down_count = Column(Integer, nullable=False, default=0)
+    ms_sum = Column(Integer, nullable=False, default=0)
+    ms_count = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "hour_start"),
+        Index("ix_rollups_project_hour", "project_id", "hour_start"),
     )

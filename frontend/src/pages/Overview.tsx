@@ -19,17 +19,14 @@ import {
 } from "../components/OverviewLists.tsx";
 import CountUp from "../components/CountUp.tsx";
 import StatusMixBar from "../components/StatusMixBar.tsx";
+import ResponseBarChart from "../components/ResponseBarChart.tsx";
 import { ErrorBox, buttonPrimary, buttonSecondary } from "../components/ui.tsx";
 
-/* Round 7: the two Recharts components are lazy — the entry bundle
- * no longer carries Recharts. ResponseBarChart renders on the
- * Overview tab, so its chunk loads right after mount (behind the
- * skeleton below); AnalyticsTab's chunk loads only when the tab is
- * opened. If the split ever flakes in screenshots, revert this. */
+/* Batch 8: ResponseBarChart is hand-rolled now (no Recharts), so
+ * it rides in the entry chunk and paints with the page.
+ * AnalyticsTab still carries Recharts and stays lazy — its chunk
+ * loads only when the tab is opened. */
 const AnalyticsTab = lazy(() => import("../components/AnalyticsTab.tsx"));
-const ResponseBarChart = lazy(
-  () => import("../components/ResponseBarChart.tsx"),
-);
 
 /* Stagger container — cards fan in on a curved arc (FleetFlow reel
  * style: the arc comes from each card's rotateY in cardVariants) and

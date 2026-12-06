@@ -20,6 +20,14 @@ export default defineConfig({
       "/api": "http://localhost:8000",
     },
   },
+  // Preview (production build) proxies the API the same way, so
+  // Lighthouse measures the real app against the real backend.
+  preview: {
+    port: 4173,
+    proxy: {
+      "/api": "http://localhost:8000",
+    },
+  },
   /* Round 7: split the heavy vendor deps out of the entry chunk.
    * The lazy() split alone barely moved the entry (974 kB vs 1014)
    * because Sparkline — statically imported by every ProjectCard —
@@ -27,13 +35,26 @@ export default defineConfig({
    * recharts + framer-motion into their own chunks drops the entry
    * well under the 500 kB warning; the chunks still load on first
    * paint (Sparkline renders immediately), so there is no visual
-   * change — just smaller, separately cached files. */
+   * change — just smaller, separately cached files.
+   * Batch 8: Sparkline + ResponseBarChart are hand-rolled now, so
+   * Recharts only loads on the detail page / Analytics tab; the
+   * React vendor chunk splits out for long-lived caching. */
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          recharts: ["recharts"],
-          "framer-motion": ["framer-motion"],
+        manualChunks(id) {
+          if (id.includes("node_modules/recharts")) return "recharts";
+          if (id.includes("node_modules/framer-motion")) {
+            return "framer-motion";
+          }
+          if (
+            /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(
+              id,
+            )
+          ) {
+            return "react";
+          }
+          return undefined;
         },
       },
     },

@@ -34,7 +34,8 @@ const ACTIONS: Array<{
 }> = [
   { label: "Go to Overview", hint: "Dashboard", to: "/" },
   { label: "Go to Projects", hint: "Table", to: "/projects" },
-  { label: "Go to Incidents", hint: "Coming in Batch 4", to: "/incidents" },
+  { label: "Go to Activity", hint: "Timeline", to: "/activity" },
+  { label: "Go to Incidents", hint: "Open incidents", to: "/incidents" },
   { label: "Go to Settings", hint: "Integrations", to: "/settings" },
   { label: "Add project", hint: "New project", to: "/projects/new" },
 ];
@@ -76,6 +77,14 @@ export default function CommandPalette() {
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener("devatlas:open-palette", onOpen);
+    /* Batch 8 lazy mount: the first open intent arrives before
+     * this component exists, so Layout leaves a flag instead of
+     * racing an event against the chunk load. */
+    const w = window as unknown as Record<string, unknown>;
+    if (w.__devatlasPalettePending) {
+      w.__devatlasPalettePending = false;
+      setOpen(true);
+    }
     return () => window.removeEventListener("devatlas:open-palette", onOpen);
   }, []);
 

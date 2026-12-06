@@ -2,14 +2,17 @@ import { Suspense, lazy, type JSX } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth.tsx";
 import Layout from "./components/Layout.tsx";
+import ErrorBoundary from "./components/ErrorBoundary.tsx";
 import AuthPage from "./pages/AuthPage.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import Overview from "./pages/Overview.tsx";
-import Projects from "./pages/Projects.tsx";
 
 /* Batch 6 route-level splitting: the heavier pages (detail with
  * its chart, activity timeline, incidents, form, settings) load
- * on first navigation instead of riding in the entry chunk. */
+ * on first navigation instead of riding in the entry chunk.
+ * Batch 8: Projects joins them — its data table (@tanstack) was
+ * the entry chunk's last heavy passenger. */
+const Projects = lazy(() => import("./pages/Projects.tsx"));
 const ProjectDetail = lazy(() => import("./pages/ProjectDetail.tsx"));
 const ProjectForm = lazy(() => import("./pages/ProjectForm.tsx"));
 const Settings = lazy(() => import("./pages/Settings.tsx"));
@@ -26,16 +29,20 @@ function PageFallback() {
 }
 
 function Lazy({ children }: { children: JSX.Element }) {
-  return <Suspense fallback={<PageFallback />}>{children}</Suspense>;
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<PageFallback />}>{children}</Suspense>
+    </ErrorBoundary>
+  );
 }
 
 function Protected({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-navy text-muted">
+      <main className="flex min-h-screen items-center justify-center bg-navy text-muted">
         Loading…
-      </div>
+      </main>
     );
   }
   if (!user) return <Navigate to="/auth/login" replace />;
@@ -46,9 +53,9 @@ function GuestOnly({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-navy text-muted">
+      <main className="flex min-h-screen items-center justify-center bg-navy text-muted">
         Loading…
-      </div>
+      </main>
     );
   }
   if (user) return <Navigate to="/" replace />;
@@ -95,8 +102,15 @@ export default function App() {
               </Protected>
             }
           >
-            <Route index element={<Overview />} />
-            <Route path="projects" element={<Projects />} />
+            <Route
+              index
+              element={
+                <ErrorBoundary>
+                  <Overview />
+                </ErrorBoundary>
+              }
+            />
+            <Route path="projects" element={<Lazy><Projects /></Lazy>} />
             <Route path="incidents" element={<Lazy><Incidents /></Lazy>} />
             <Route path="activity" element={<Lazy><Activity /></Lazy>} />
             <Route path="projects/new" element={<Lazy><ProjectForm /></Lazy>} />

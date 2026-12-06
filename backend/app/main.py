@@ -388,6 +388,15 @@ class PasswordIn(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class MonitoringSettingsIn(BaseModel):
+    """Batch 8 flap-damping settings. confirm_checks is bounded:
+    1 behaves like damping off, 5 is the slowest reasonable
+    confirmation (5 x 2 min intervals = 10 min to flip)."""
+
+    flap_damping_enabled: bool
+    flap_confirm_checks: int = Field(ge=1, le=5)
+
+
 class AuthOut(BaseModel):
     email: EmailStr
     csrf_token: str | None = None
@@ -864,6 +873,32 @@ def me(response: Response, user: User = Depends(get_current_user),
             "email_verified": user.email_verified}
 
 
+# ---------- monitoring settings (Batch 8) ---------------------------------
+@app.get(f"{V1}/settings/monitoring")
+def get_monitoring_settings(user: User = Depends(get_current_user)):
+    return {"flap_damping_enabled": user.flap_damping_enabled,
+            "flap_confirm_checks": user.flap_confirm_checks}
+
+
+@app.put(f"{V1}/settings/monitoring")
+def put_monitoring_settings(body: MonitoringSettingsIn,
+                            user: User = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    """Flap-damping is opt-in: enabling it changes how badges,
+    buckets and Activity transitions are derived (confirmed group
+    instead of latest check). Incidents are unaffected — they were
+    already run-based. The change is audit-logged."""
+    ratelimit.check_endpoint_allowed("settings/monitoring", str(user.id))
+    user.flap_damping_enabled = body.flap_damping_enabled
+    user.flap_confirm_checks = body.flap_confirm_checks
+    db.commit()
+    audit.log("settings.monitoring_updated",
+              detail=(f"user={user.id} enabled={body.flap_damping_enabled} "
+                      f"confirm={body.flap_confirm_checks}"))
+    return {"flap_damping_enabled": user.flap_damping_enabled,
+            "flap_confirm_checks": user.flap_confirm_checks}
+
+
 # ---------- projects -------------------------------------------------------
 @app.get(f"{V1}/projects")
 def list_projects(include_archived: bool = False,
@@ -899,12 +934,22 @@ def projects_overview(user: User = Depends(get_current_user),
     for p in projects:
         latest = poller.latest_check(db, p.id)
         check_url = poller.check_url_for(p)
+        # Batch 8: with flap-damping on, buckets follow the
+        # CONFIRMED group (a group must persist N checks) instead
+        # of the single latest check. Off = latest check, exactly
+        # as before. confirmed is also returned so the UI badge
+        # can agree with the bucket.
+        confirmed = (
+            activity.confirmed_group(db, p.id, user.flap_confirm_checks)
+            if user.flap_damping_enabled else None)
+        effective_result = (
+            {"ok": "up", "slow": "slow", "down": "down"}[confirmed]
+            if confirmed else (latest.result if latest else None))
         # Batch 7: an agent-monitored project buckets by its
         # agent's freshness first — a silent agent is "laptop
         # off" (grey), never down, whatever the last check said.
         local = local_agent.local_info(db, p)
-        local_bucket = local_agent.local_bucket(
-            local, latest.result if latest else None)
+        local_bucket = local_agent.local_bucket(local, effective_result)
         if local_bucket is not None:
             bucket = local_bucket
         elif p.local_only:
@@ -917,11 +962,11 @@ def projects_overview(user: User = Depends(get_current_user),
             bucket = "no_live_url"
         elif latest is None:
             bucket = "unverified"
-        elif latest.result == "up":
+        elif effective_result == "up":
             bucket = "live"
-        elif latest.result in ("slow", "cold-start"):
+        elif effective_result in ("slow", "cold-start"):
             bucket = "warning"
-        elif latest.result == "down":
+        elif effective_result == "down":
             bucket = "down"
         else:  # not_checked
             bucket = "unverified"
@@ -934,6 +979,7 @@ def projects_overview(user: User = Depends(get_current_user),
             "consecutive_failures": poller.consecutive_failures(db, p.id),
             "check_url": check_url,
             "local": local,
+            "confirmed_group": confirmed,
         })
     # The slow threshold the poller classifies by, so the UI can
     # show it ("Slow > 2 s") instead of hiding the definition.
@@ -1075,6 +1121,10 @@ def project_status(project_id: int, user: User = Depends(get_current_user),
         "consecutive_failures": poller.consecutive_failures(db, project.id),
         "check_url": poller.check_url_for(project),
         "local": local_agent.local_info(db, project),
+        "confirmed_group": (
+            activity.confirmed_group(db, project.id,
+                                     user.flap_confirm_checks)
+            if user.flap_damping_enabled else None),
     }
 
 

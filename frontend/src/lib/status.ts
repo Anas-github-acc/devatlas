@@ -95,6 +95,18 @@ const META: Record<DisplayStatusKey, DisplayStatus> = {
 };
 
 export function displayStatus(ps: ProjectStatus): DisplayStatus {
+  /* Batch 8: flap-damping. When the backend sends a confirmed
+   * group, the badge follows it (it matches the overview bucket)
+   * instead of the single latest check — one 2.1 s answer no
+   * longer flips a badge to Slow. A stale agent still wins:
+   * "laptop off" is about knowledge, not the last measurement. */
+  const confirmed = ps.confirmed_group;
+  const confirmedStatus = (): DisplayStatus | null => {
+    if (!confirmed) return null;
+    if (confirmed === "ok") return META.live;
+    if (confirmed === "slow") return { ...META.warning, label: "Slow" };
+    return META.down;
+  };
   /* Batch 7: agent-monitored projects first. A stale agent means
    * "laptop off" whatever the last check said; a fresh agent's
    * latest check speaks like any poller check. */
@@ -102,6 +114,8 @@ export function displayStatus(ps: ProjectStatus): DisplayStatus {
     if (ps.local.agent_stale) {
       return META.laptop_off;
     }
+    const damped = confirmedStatus();
+    if (damped) return damped;
     const latest = ps.latest_check;
     if (latest === null) {
       return { ...META.local_only, label: "Local · waiting" };
@@ -133,6 +147,8 @@ export function displayStatus(ps: ProjectStatus): DisplayStatus {
   if (latest === null) {
     return ps.project.verified ? META.nodata : META.unverified;
   }
+  const damped = confirmedStatus();
+  if (damped) return damped;
   switch (latest.result) {
     case "up":
       return META.live;
