@@ -6,6 +6,7 @@
  * "all clear", never a blank. Data refreshes on the poller's 30 s
  * rhythm; durations tick every second while anything is active. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
 import {
   RiAlertLine,
@@ -54,7 +55,14 @@ export default function Incidents() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
-  const [projectFilter, setProjectFilter] = useState<number | null>(null);
+  // Batch 6: the project detail page links here with ?project=<id>
+  // so its incident history opens pre-filtered.
+  const [searchParams] = useSearchParams();
+  const [projectFilter, setProjectFilter] = useState<number | null>(() => {
+    const raw = searchParams.get("project");
+    const parsed = raw === null ? NaN : Number(raw);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  });
   const [busyId, setBusyId] = useState<number | null>(null);
   const [checkingId, setCheckingId] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());

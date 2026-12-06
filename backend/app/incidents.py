@@ -37,6 +37,7 @@ from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
+from . import activity
 from .localtime import utcnow_naive
 from .models import Check, Incident, Project
 
@@ -112,6 +113,7 @@ def _open(db: Session, project: Project, kind: str, started_at,
     )
     db.add(inc)
     db.flush()
+    activity.emit_incident_opened(db, project, inc)
     return inc
 
 
@@ -153,7 +155,9 @@ def evaluate(db: Session, project: Project, check: Check) -> Incident | None:
 
     if result in ("up", "cold-start"):
         if inc is not None:
-            return resolve(inc, check.checked_at, "recovered")
+            resolved = resolve(inc, check.checked_at, "recovered")
+            activity.emit_incident_resolved(db, project, resolved)
+            return resolved
         return None
 
     if result == "slow":
@@ -161,7 +165,9 @@ def evaluate(db: Session, project: Project, check: Check) -> Incident | None:
             # The service answers again — the outage is over even
             # though it is slow. A fresh slow run may open a slow
             # incident later on its own merits.
-            return resolve(inc, check.checked_at, "recovered")
+            resolved = resolve(inc, check.checked_at, "recovered")
+            activity.emit_incident_resolved(db, project, resolved)
+            return resolved
         if inc is not None:
             return None  # slow incident continues
         run, run_start = _trailing_run(db, project.id, "slow")
@@ -181,6 +187,7 @@ def evaluate(db: Session, project: Project, check: Check) -> Incident | None:
                           if check.status_code
                           else (check.note or "no response"))
                 inc.summary = f"Down — {detail}"[:500]
+                activity.emit_incident_escalated(db, project, inc)
                 return inc
             return None  # down incident already open
         if _run_is_new(db, project.id, run_start):

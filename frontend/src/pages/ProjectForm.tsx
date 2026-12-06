@@ -33,6 +33,9 @@ const EMPTY: ProjectInput = {
   live_url: "",
   health_url: "",
   repo_url: "",
+  host_dashboard_url: "",
+  logs_url: "",
+  db_console_url: "",
   host: "",
   check_interval_minutes: 5,
   tier: "free",
@@ -59,6 +62,9 @@ export default function ProjectForm() {
           live_url: p.live_url ?? "",
           health_url: p.health_url ?? "",
           repo_url: p.repo_url ?? "",
+          host_dashboard_url: p.host_dashboard_url ?? "",
+          logs_url: p.logs_url ?? "",
+          db_console_url: p.db_console_url ?? "",
           host: p.host ?? "",
           check_interval_minutes: p.check_interval_minutes,
           tier: p.tier,
@@ -84,6 +90,13 @@ export default function ProjectForm() {
       live_url: form.live_url?.trim() ? form.live_url.trim() : null,
       health_url: form.health_url?.trim() ? form.health_url.trim() : null,
       repo_url: form.repo_url?.trim() ? form.repo_url.trim() : null,
+      host_dashboard_url: form.host_dashboard_url?.trim()
+        ? form.host_dashboard_url.trim()
+        : null,
+      logs_url: form.logs_url?.trim() ? form.logs_url.trim() : null,
+      db_console_url: form.db_console_url?.trim()
+        ? form.db_console_url.trim()
+        : null,
       host: form.host?.trim() ? form.host.trim() : null,
       description: form.description?.trim() ?? "",
     };
@@ -192,6 +205,41 @@ export default function ProjectForm() {
             value={form.repo_url ?? ""}
             onChange={(e) => set("repo_url", e.target.value)}
             placeholder="https://github.com/…"
+          />
+        </Field>
+        {/* Batch 6 quick links: shown on the detail page only when
+            set — leave blank to hide that link. */}
+        <Field
+          label="Host dashboard URL"
+          hint="Optional. Where you manage this project, e.g. its Render or Vercel dashboard page."
+        >
+          <input
+            className={inputClass}
+            type="url"
+            value={form.host_dashboard_url ?? ""}
+            onChange={(e) => set("host_dashboard_url", e.target.value)}
+            placeholder="https://dashboard.render.com/…"
+          />
+        </Field>
+        <Field label="Logs URL" hint="Optional. Direct link to this project's logs.">
+          <input
+            className={inputClass}
+            type="url"
+            value={form.logs_url ?? ""}
+            onChange={(e) => set("logs_url", e.target.value)}
+            placeholder="https://…/logs"
+          />
+        </Field>
+        <Field
+          label="DB console URL"
+          hint="Optional. e.g. the Neon or Supabase console for this project's database."
+        >
+          <input
+            className={inputClass}
+            type="url"
+            value={form.db_console_url ?? ""}
+            onChange={(e) => set("db_console_url", e.target.value)}
+            placeholder="https://console.neon.tech/…"
           />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">

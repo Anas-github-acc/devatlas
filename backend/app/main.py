@@ -12,6 +12,7 @@ Security model (same full method as Rung, adapted):
 """
 import hashlib
 import hmac
+import math
 import os
 import re
 import secrets
@@ -26,7 +27,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import audit, incidents, integrations, mailer, poller, ratelimit, totp
+from . import (activity, audit, incidents, integrations, mailer,
+               poller, ratelimit, totp)
 from .auth import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
@@ -315,6 +317,8 @@ def _project_out(p: Project) -> dict:
         "description": p.description, "type": p.type,
         "live_url": p.live_url, "health_url": p.health_url,
         "repo_url": p.repo_url, "host": p.host,
+        "host_dashboard_url": p.host_dashboard_url,
+        "logs_url": p.logs_url, "db_console_url": p.db_console_url,
         "check_interval_minutes": p.check_interval_minutes,
         "tier": p.tier, "verified": p.verified,
         "verified_note": p.verified_note, "archived": p.archived,
@@ -397,6 +401,9 @@ class ProjectIn(BaseModel):
     live_url: str | None = Field(default=None, max_length=2048)
     health_url: str | None = Field(default=None, max_length=2048)
     repo_url: str | None = Field(default=None, max_length=2048)
+    host_dashboard_url: str | None = Field(default=None, max_length=2048)
+    logs_url: str | None = Field(default=None, max_length=2048)
+    db_console_url: str | None = Field(default=None, max_length=2048)
     host: str | None = Field(default=None, max_length=200)
     check_interval_minutes: int = Field(default=5, ge=1, le=60)
     tier: str = Field(default="free")
@@ -415,7 +422,8 @@ class ProjectIn(BaseModel):
             raise ValueError(f"tier must be one of {', '.join(PROJECT_TIERS)}")
         return v
 
-    @field_validator("live_url", "health_url", "repo_url")
+    @field_validator("live_url", "health_url", "repo_url",
+                     "host_dashboard_url", "logs_url", "db_console_url")
     @classmethod
     def _check_url(cls, v: str | None) -> str | None:
         return _http_url(v)
@@ -430,6 +438,9 @@ class ProjectPatch(BaseModel):
     live_url: str | None = Field(default=None, max_length=2048)
     health_url: str | None = Field(default=None, max_length=2048)
     repo_url: str | None = Field(default=None, max_length=2048)
+    host_dashboard_url: str | None = Field(default=None, max_length=2048)
+    logs_url: str | None = Field(default=None, max_length=2048)
+    db_console_url: str | None = Field(default=None, max_length=2048)
     host: str | None = Field(default=None, max_length=200)
     check_interval_minutes: int | None = Field(default=None, ge=1, le=60)
     tier: str | None = Field(default=None)
@@ -448,7 +459,8 @@ class ProjectPatch(BaseModel):
             raise ValueError(f"tier must be one of {', '.join(PROJECT_TIERS)}")
         return v
 
-    @field_validator("live_url", "health_url", "repo_url")
+    @field_validator("live_url", "health_url", "repo_url",
+                     "host_dashboard_url", "logs_url", "db_console_url")
     @classmethod
     def _check_url(cls, v: str | None) -> str | None:
         return _http_url(v)
@@ -922,6 +934,8 @@ def create_project(body: ProjectIn, user: User = Depends(get_current_user),
         description=body.description, type=body.type,
         live_url=body.live_url, health_url=body.health_url,
         repo_url=body.repo_url, host=body.host,
+        host_dashboard_url=body.host_dashboard_url,
+        logs_url=body.logs_url, db_console_url=body.db_console_url,
         check_interval_minutes=body.check_interval_minutes,
         tier=body.tier, verified=False, verified_note=None,
         archived=False,
@@ -1042,16 +1056,106 @@ def project_status(project_id: int, user: User = Depends(get_current_user),
     }
 
 
+_SERIES_RANGES = {"24h": 24, "7d": 24 * 7, "30d": 24 * 30}
+
+
+def _p95(values: list) -> int | None:
+    """Nearest-rank 95th percentile; None for no measured values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
+
+
+def _checks_series(db: Session, project_id: int, range_key: str) -> dict:
+    """Response-time series for the detail graph (Batch 6).
+
+    24h returns raw per-check points. 7d/30d return hourly buckets
+    (avg + p95 ms over measured rows, up/slow/down counts); every
+    hour in the window is present, with null averages where nothing
+    was measured — a gap in the graph, never a drawn zero.
+    """
+    hours = _SERIES_RANGES[range_key]
+    now = utcnow_naive()
+    start = now - timedelta(hours=hours)
+    rows = (db.query(Check)
+            .filter(Check.project_id == project_id,
+                    Check.checked_at >= start)
+            .order_by(Check.checked_at.asc(), Check.id.asc())
+            .all())
+    out = {
+        "project_id": project_id,
+        "range": range_key,
+        "slow_threshold_ms": poller.SLOW_MS,
+        "from": _iso_utc(start),
+        "to": _iso_utc(now),
+    }
+    if range_key == "24h":
+        out["bucketed"] = False
+        out["points"] = [
+            {"t": _iso_utc(c.checked_at), "ms": c.response_ms,
+             "result": c.result, "status_code": c.status_code}
+            for c in rows
+        ]
+        return out
+
+    out["bucketed"] = True
+    buckets: dict = {}
+    order: list = []
+    cursor = start.replace(minute=0, second=0, microsecond=0)
+    while cursor <= now:
+        buckets[cursor] = {"t": _iso_utc(cursor), "values": [],
+                           "up": 0, "slow": 0, "down": 0, "checks": 0}
+        order.append(cursor)
+        cursor += timedelta(hours=1)
+    for c in rows:
+        key = c.checked_at.replace(minute=0, second=0, microsecond=0)
+        bucket = buckets.get(key)
+        if bucket is None:
+            continue
+        bucket["checks"] += 1
+        if c.result == "down":
+            bucket["down"] += 1
+        elif c.result == "slow":
+            bucket["slow"] += 1
+        elif c.result in ("up", "cold-start"):
+            bucket["up"] += 1
+        if c.response_ms is not None:
+            bucket["values"].append(c.response_ms)
+    points = []
+    for key in order:
+        bucket = buckets[key]
+        values = bucket.pop("values")
+        bucket["avg_ms"] = (round(sum(values) / len(values))
+                            if values else None)
+        bucket["p95_ms"] = _p95(values)
+        points.append(bucket)
+    out["points"] = points
+    return out
+
+
 @app.get(f"{V1}/projects/{{project_id}}/checks")
 def project_checks(project_id: int, limit: int = 50, offset: int = 0,
                    since: str | None = None,
+                   range_param: str | None = Query(None, alias="range"),
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     """Recent check rows, newest first. limit clamped to 1-1000,
     offset to >= 0. since (ISO 8601) keeps only rows checked at
     or after it — the Analytics trend chart's window. An
-    unparseable since is a 422, never silently ignored."""
+    unparseable since is a 422, never silently ignored.
+
+    Batch 6: with ?range=24h|7d|30d the same route returns the
+    detail graph's series instead (raw points for 24h, hourly
+    buckets beyond). An unknown range is a 422."""
     _get_project_or_404(db, user.id, project_id)
+    if range_param is not None:
+        if range_param not in _SERIES_RANGES:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "range must be one of 24h, 7d, 30d")
+        ratelimit.check_endpoint_allowed("projects/read", str(user.id))
+        return _checks_series(db, project_id, range_param)
     limit = max(1, min(1000, limit))
     offset = max(0, offset)
     query = db.query(Check).filter_by(project_id=project_id)
@@ -1204,6 +1308,7 @@ def resolve_incident(incident_id: int,
         raise HTTPException(409, "Incident is already resolved")
     note = payload.note.strip() if payload and payload.note else None
     incidents.resolve(inc, utcnow_naive(), "manual", note)
+    activity.emit_incident_resolved(db, project, inc)
     db.commit()
     db.refresh(inc)
     audit.log("incident.resolved_manual", user_id=user.id,
@@ -1288,3 +1393,78 @@ def set_render_service(
     audit.log("integration.render_configure", user_id=user.id,
               detail=f"project={project_id}")
     return _integrations_out(db, project)
+
+
+# ------------------------------------------------------------------ #
+# Batch 6: project detail data + activity timeline                    #
+# ------------------------------------------------------------------ #
+
+@app.get(f"{V1}/projects/{{project_id}}/deploys")
+def project_deploys(project_id: int, limit: int = 10,
+                    user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Last deploys for the detail page (limit clamped 1-50),
+    with honest provider states: Render not configured says so,
+    Vercel reports not connected. Failed deploys carry their
+    Render dashboard (logs) URL when it can be built from real
+    ids — never a guessed link."""
+    ratelimit.check_endpoint_allowed("projects/read", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    limit = max(1, min(50, limit))
+    return integrations.deploys_out(db, project, limit)
+
+
+@app.get(f"{V1}/projects/{{project_id}}/commits")
+def project_commits(project_id: int, limit: int = 5,
+                    user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Last commits from the stored GitHub snapshot (limit clamped
+    1-20). No repo / never synced are explicit states in the
+    payload, not an empty list pretending to be the truth."""
+    ratelimit.check_endpoint_allowed("projects/read", str(user.id))
+    project = _get_project_or_404(db, user.id, project_id)
+    limit = max(1, min(20, limit))
+    return integrations.commits_out(db, project, limit)
+
+
+def _event_out(ev, project: Project) -> dict:
+    return {
+        "id": ev.id,
+        "kind": ev.kind,
+        "project_id": ev.project_id,
+        "project_name": project.name,
+        "project_slug": project.slug,
+        "title": ev.title,
+        "detail": ev.detail,
+        "ref_id": ev.ref_id,
+        "occurred_at": _iso_utc(ev.occurred_at),
+    }
+
+
+@app.get(f"{V1}/activity")
+def activity_timeline(limit: int = 50, before: str | None = None,
+                      kind: str = "all",
+                      user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Merged activity timeline, newest first. kind filters by
+    group: all | deploys | incidents | commits | status. Cursor
+    pagination via next_cursor (pass it back as `before`); a
+    malformed cursor or filter is a 422. Owner-scoped: only the
+    caller's events, ever."""
+    ratelimit.check_endpoint_allowed("activity/read", str(user.id))
+    if kind not in activity.FILTERS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "kind must be one of all, deploys, incidents, commits, status")
+    cursor = None
+    if before is not None:
+        try:
+            cursor = activity.decode_cursor(before)
+        except ValueError:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid cursor")
+    limit = max(1, min(100, limit))
+    rows, next_cursor = activity.list_events(db, user.id, limit,
+                                             cursor, kind)
+    return {"events": [_event_out(ev, p) for ev, p in rows],
+            "next_cursor": next_cursor}

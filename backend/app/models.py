@@ -163,6 +163,12 @@ class Project(Base):
     health_url = Column(String, nullable=True)
     repo_url = Column(String, nullable=True)
     host = Column(String, nullable=True)
+    # Batch 6 quick links: where the owner manages this project.
+    # Nullable — an unconfigured link is absent in the UI, never a
+    # dead button. Set through the API like the other URLs.
+    host_dashboard_url = Column(String, nullable=True)
+    logs_url = Column(String, nullable=True)
+    db_console_url = Column(String, nullable=True)
     check_interval_minutes = Column(Integer, nullable=False, default=5)
     # free | paid
     tier = Column(String, nullable=False, default="free")
@@ -209,6 +215,9 @@ class Integration(Base):
     last_status = Column(String, nullable=True)
     last_error = Column(Text, nullable=True)
     payload_json = Column(Text, nullable=True)
+    # Batch 6: head commit sha at the last GitHub sync. The next
+    # sync diffs against it to emit commit events exactly once.
+    last_seen_sha = Column(String, nullable=True)
     created_at = Column(DateTime, default=_now, nullable=False)
     updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
 
@@ -320,3 +329,38 @@ class Action(Base):
     status = Column(String, nullable=False)  # started | ok | failed
     result = Column(Text, nullable=True)
     created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class ActivityEvent(Base):
+    """One entry in the merged activity timeline (Batch 6).
+
+    Written at observation time by app.activity emitters (incident
+    lifecycle, deploy/commit sync, status transitions); read back
+    newest-first with (occurred_at, id) cursor pagination. user_id
+    is denormalised from the project so the timeline query never
+    joins for scoping. ref_id points at the source row (incident /
+    deploy / check id) when one exists; commits have none (they
+    live in the GitHub snapshot, not a table).
+    """
+
+    __tablename__ = "activity_events"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"),
+                        nullable=False)
+    # incident_opened | incident_escalated | incident_resolved |
+    # deploy_live | deploy_failed | commit |
+    # status_down | status_slow | status_recovered
+    kind = Column(String, nullable=False)
+    title = Column(String, nullable=False)
+    detail = Column(Text, nullable=True)
+    ref_id = Column(Integer, nullable=True)
+    occurred_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_activity_user_occurred", "user_id", "occurred_at"),
+        Index("ix_activity_project_occurred", "project_id", "occurred_at"),
+    )

@@ -132,6 +132,11 @@ export interface Project {
   live_url: string | null;
   health_url: string | null;
   repo_url: string | null;
+  // Batch 6 quick links (detail page). Null = not configured;
+  // the UI omits the link rather than rendering a dead button.
+  host_dashboard_url: string | null;
+  logs_url: string | null;
+  db_console_url: string | null;
   host: string | null;
   check_interval_minutes: number;
   tier: ProjectTier;
@@ -152,6 +157,9 @@ export interface ProjectInput {
   live_url?: string | null;
   health_url?: string | null;
   repo_url?: string | null;
+  host_dashboard_url?: string | null;
+  logs_url?: string | null;
+  db_console_url?: string | null;
   host?: string | null;
   check_interval_minutes?: number;
   tier?: ProjectTier;
@@ -338,6 +346,14 @@ export const projectsApi = {
       `/api/v1/projects/${id}/check-now`,
       { method: "POST" },
     ),
+  uptime: (id: number, hours: number) =>
+    api<ProjectUptime>(`/api/v1/projects/${id}/uptime?hours=${hours}`),
+  checksSeries: (id: number, range: SeriesRange) =>
+    api<CheckSeries>(`/api/v1/projects/${id}/checks?range=${range}`),
+  deploys: (id: number, limit = 10) =>
+    api<DeployListOut>(`/api/v1/projects/${id}/deploys?limit=${limit}`),
+  commits: (id: number, limit = 5) =>
+    api<CommitListOut>(`/api/v1/projects/${id}/commits?limit=${limit}`),
 };
 
 /* ------------------------------------------------------------------ */
@@ -390,9 +406,11 @@ export type IncidentStatusFilter =
   | "resolved";
 
 export const incidentsApi = {
-  list: (status: IncidentStatusFilter = "all", limit = 200) =>
+  list: (status: IncidentStatusFilter = "all", limit = 200,
+         projectId?: number) =>
     api<{ incidents: IncidentRow[] }>(
-      `/api/v1/incidents?status=${status}&limit=${limit}`,
+      `/api/v1/incidents?status=${status}&limit=${limit}` +
+        (projectId !== undefined ? `&project_id=${projectId}` : ""),
     ),
   summary: () => api<IncidentSummary>("/api/v1/incidents/summary"),
   detail: (id: number) => api<IncidentDetail>(`/api/v1/incidents/${id}`),
@@ -441,11 +459,15 @@ export interface GithubIntegration {
 
 export interface DeployRow {
   id: number;
+  provider?: string;
   status: "live" | "failed" | "building";
   commit_sha: string | null;
   commit_message: string | null;
   deployed_at: string | null;
   duration_s: number | null;
+  // Batch 6: host dashboard (logs) URL, built server-side from
+  // real ids; null when it cannot be built honestly.
+  logs_url?: string | null;
 }
 
 export interface RenderIntegration {
@@ -481,4 +503,104 @@ export const integrationsApi = {
       method: "PUT",
       body: { service_id: serviceId },
     }),
+};
+
+/* ------------------------------------------------------------------ */
+/* Batch 6: detail data + activity timeline                            */
+/* ------------------------------------------------------------------ */
+
+export type SeriesRange = "24h" | "7d" | "30d";
+
+export interface SeriesRawPoint {
+  t: string;
+  ms: number | null;
+  result: CheckResult;
+  status_code: number | null;
+}
+
+export interface SeriesBucket {
+  t: string;
+  avg_ms: number | null;
+  p95_ms: number | null;
+  up: number;
+  slow: number;
+  down: number;
+  checks: number;
+}
+
+export interface CheckSeries {
+  project_id: number;
+  range: SeriesRange;
+  bucketed: boolean;
+  slow_threshold_ms: number;
+  from: string;
+  to: string;
+  points: SeriesRawPoint[] | SeriesBucket[];
+}
+
+export interface DeployListOut {
+  deploys: DeployRow[];
+  render: {
+    key_configured: boolean;
+    service_id: string | null;
+    last_status: string | null;
+    last_error: string | null;
+    last_synced_at: string | null;
+  };
+  vercel: { connected: boolean };
+}
+
+export interface CommitListOut {
+  configured: boolean;
+  repo: string | null;
+  html_url: string | null;
+  open_issues: number | null;
+  open_prs: number | null;
+  last_status: string | null;
+  last_error: string | null;
+  last_synced_at: string | null;
+  commits: GithubCommit[];
+}
+
+export type ActivityKind =
+  | "incident_opened"
+  | "incident_escalated"
+  | "incident_resolved"
+  | "deploy_live"
+  | "deploy_failed"
+  | "commit"
+  | "status_down"
+  | "status_slow"
+  | "status_recovered";
+
+export type ActivityFilter =
+  | "all"
+  | "deploys"
+  | "incidents"
+  | "commits"
+  | "status";
+
+export interface ActivityEventRow {
+  id: number;
+  kind: ActivityKind;
+  project_id: number;
+  project_name: string;
+  project_slug: string;
+  title: string;
+  detail: string | null;
+  ref_id: number | null;
+  occurred_at: string;
+}
+
+export interface ActivityOut {
+  events: ActivityEventRow[];
+  next_cursor: string | null;
+}
+
+export const activityApi = {
+  list: (kind: ActivityFilter = "all", limit = 50, before?: string) =>
+    api<ActivityOut>(
+      `/api/v1/activity?kind=${kind}&limit=${limit}` +
+        (before ? `&before=${encodeURIComponent(before)}` : ""),
+    ),
 };

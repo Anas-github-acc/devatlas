@@ -1,15 +1,33 @@
+import { Suspense, lazy, type JSX } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth.tsx";
 import Layout from "./components/Layout.tsx";
 import AuthPage from "./pages/AuthPage.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import Overview from "./pages/Overview.tsx";
-import ProjectDetail from "./pages/ProjectDetail.tsx";
 import Projects from "./pages/Projects.tsx";
-import ProjectForm from "./pages/ProjectForm.tsx";
-import Settings from "./pages/Settings.tsx";
-import Incidents from "./pages/Incidents.tsx";
-import type { JSX } from "react";
+
+/* Batch 6 route-level splitting: the heavier pages (detail with
+ * its chart, activity timeline, incidents, form, settings) load
+ * on first navigation instead of riding in the entry chunk. */
+const ProjectDetail = lazy(() => import("./pages/ProjectDetail.tsx"));
+const ProjectForm = lazy(() => import("./pages/ProjectForm.tsx"));
+const Settings = lazy(() => import("./pages/Settings.tsx"));
+const Incidents = lazy(() => import("./pages/Incidents.tsx"));
+const Activity = lazy(() => import("./pages/Activity.tsx"));
+
+function PageFallback() {
+  return (
+    <div className="flex items-center gap-3 py-10 text-sm text-muted">
+      <span className="size-4 animate-spin rounded-full border-2 border-line border-t-accent-bright" aria-hidden="true" />
+      Loading…
+    </div>
+  );
+}
+
+function Lazy({ children }: { children: JSX.Element }) {
+  return <Suspense fallback={<PageFallback />}>{children}</Suspense>;
+}
 
 function Protected({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth();
@@ -79,11 +97,12 @@ export default function App() {
           >
             <Route index element={<Overview />} />
             <Route path="projects" element={<Projects />} />
-            <Route path="incidents" element={<Incidents />} />
-            <Route path="projects/new" element={<ProjectForm />} />
-            <Route path="projects/:id" element={<ProjectDetail />} />
-            <Route path="projects/:id/edit" element={<ProjectForm />} />
-            <Route path="settings" element={<Settings />} />
+            <Route path="incidents" element={<Lazy><Incidents /></Lazy>} />
+            <Route path="activity" element={<Lazy><Activity /></Lazy>} />
+            <Route path="projects/new" element={<Lazy><ProjectForm /></Lazy>} />
+            <Route path="projects/:id" element={<Lazy><ProjectDetail /></Lazy>} />
+            <Route path="projects/:id/edit" element={<Lazy><ProjectForm /></Lazy>} />
+            <Route path="settings" element={<Lazy><Settings /></Lazy>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

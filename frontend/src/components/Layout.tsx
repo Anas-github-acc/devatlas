@@ -61,6 +61,14 @@ function IconAlert() {
   );
 }
 
+function IconActivity() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <path d="M1.5 8h3l1.8-4.5 2.7 8 1.8-3.5h3.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function IconGear() {
   return (
     <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
@@ -183,6 +191,7 @@ export default function Layout() {
         { to: "/", label: "Overview", end: true, icon: <IconGrid /> },
         { to: "/projects", label: "Projects", end: false, icon: <IconFolder /> },
         { to: "/incidents", label: "Incidents", end: false, icon: <IconAlert /> },
+      { to: "/activity", label: "Activity", end: false, icon: <IconActivity /> },
       ],
     },
     {
@@ -373,7 +382,10 @@ export default function Layout() {
                 </Counter>
               ) : null}
             </NavLink>
-            <NavLink to="/settings" className={topNavClass}>
+            <NavLink to="/activity" className={topNavClass}>
+            Activity
+          </NavLink>
+          <NavLink to="/settings" className={topNavClass}>
               Settings
             </NavLink>
           </nav>

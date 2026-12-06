@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 import httpx
 from sqlalchemy.orm import Session
 
-from . import config
+from . import activity, config
 from .models import Deploy, Integration, Project
 
 GITHUB_API = "https://api.github.com"
@@ -164,18 +164,50 @@ def sync_github(db: Session, project: Project) -> Integration:
         "authenticated": bool(config.GITHUB_TOKEN),
     }
 
-    c_status, commits = github_get(f"/repos/{repo}/commits?per_page=1")
-    if c_status == 200 and isinstance(commits, list) and commits:
-        top = commits[0]
-        commit = top.get("commit") or {}
-        author = commit.get("author") or {}
-        payload["last_commit"] = {
-            "sha": (top.get("sha") or "")[:7],
-            "message": ((commit.get("message") or "").splitlines() or [""])[0][:200],
-            "author": author.get("name"),
-            "date": author.get("date"),
-            "url": top.get("html_url"),
-        }
+    # Batch 6: keep the last 5 commits (detail page) and diff the
+    # head against last_seen_sha so each new push emits exactly one
+    # activity event. last_commit stays for older clients.
+    c_status, commits = github_get(f"/repos/{repo}/commits?per_page=5")
+    fetched: list[dict] = []
+    if c_status == 200 and isinstance(commits, list):
+        for top in commits:
+            commit = top.get("commit") or {}
+            author = commit.get("author") or {}
+            fetched.append({
+                "sha_full": top.get("sha") or "",
+                "sha": (top.get("sha") or "")[:7],
+                "message": ((commit.get("message") or "").splitlines() or [""])[0][:200],
+                "author": author.get("name"),
+                "date": author.get("date"),
+                "url": top.get("html_url"),
+            })
+    if fetched:
+        payload["commits"] = [
+            {k: c[k] for k in ("sha", "message", "author", "date", "url")}
+            for c in fetched
+        ]
+        payload["last_commit"] = payload["commits"][0]
+        prev_seen = row.last_seen_sha
+        if prev_seen:
+            # New commits are the ones above prev_seen in the list
+            # (newest first) — stop at prev_seen. prev_seen may be
+            # a 7-char sha seeded by migration 0007; a full sha
+            # startswith() its own prefix. If prev_seen is absent
+            # (force-push, or >5 pushes since the last sync), every
+            # fetched commit counts as new.
+            fresh = []
+            for c in fetched:
+                if c["sha_full"].startswith(prev_seen):
+                    break
+                fresh.append(c)
+            for c in reversed(fresh):  # oldest first
+                activity.emit_commit(
+                    db, project,
+                    {k: c[k] for k in ("sha", "message", "author")},
+                    _parse_render_time(c["date"]))
+        # No prev_seen: first Batch 6 sync only sets the baseline.
+        # History from before DevAtlas watched is not news.
+        row.last_seen_sha = fetched[0]["sha_full"]
 
     p_status, pulls = github_get(f"/repos/{repo}/pulls?state=open&per_page=100")
     if p_status == 200 and isinstance(pulls, list):
@@ -243,6 +275,7 @@ def sync_render(db: Session, project: Project) -> Integration:
         return row
 
     synced = 0
+    touched: list[tuple] = []  # (deploy, previous status) for events
     for entry in data:
         deploy = (entry or {}).get("deploy") or {}
         ext_id = deploy.get("id")
@@ -268,12 +301,22 @@ def sync_render(db: Session, project: Project) -> Integration:
             duration_s=duration,
         )
         if existing is None:
-            db.add(Deploy(project_id=project.id, provider="render",
-                          external_id=ext_id, **values))
+            dep = Deploy(project_id=project.id, provider="render",
+                         external_id=ext_id, **values)
+            db.add(dep)
+            db.flush()  # the activity event needs the deploy id
+            touched.append((dep, None))
         else:
+            touched.append((existing, existing.status))
             for key, value in values.items():
                 setattr(existing, key, value)
         synced += 1
+
+    # Batch 6: one activity event per deploy that reached a
+    # terminal state (new row, or a status change into live/failed).
+    for dep, old_status in touched:
+        if dep.status in ("live", "failed") and dep.status != old_status:
+            activity.emit_deploy(db, project, dep)
 
     row.payload_json = json.dumps({"service_id": row.external_id,
                                    "deploys_synced": synced})
@@ -346,4 +389,84 @@ def render_out(db: Session, project: Project) -> dict:
             }
             for d in deploys
         ],
+    }
+
+
+# ------------------------------------------------------------------ #
+# Batch 6 detail serializers                                          #
+# ------------------------------------------------------------------ #
+
+def render_logs_url(service_id: str | None,
+                    external_id: str | None) -> str | None:
+    """The Render dashboard page for one deploy (its log view).
+    None when either id is unknown — the UI then shows no link
+    rather than a guessed one."""
+    if not service_id or not external_id:
+        return None
+    return (f"https://dashboard.render.com/web/{service_id}"
+            f"/deploys/{external_id}")
+
+
+def deploys_out(db: Session, project: Project, limit: int = 10) -> dict:
+    """Detail-page deploys: stored rows (all providers) plus the
+    honest provider states. Vercel is not connected yet (Batch 6
+    decision: it needs a token only the owner can provide), so it
+    reports connected=False instead of an empty list pretending
+    to be the whole truth."""
+    rd = render_out(db, project)
+    rows = (
+        db.query(Deploy)
+        .filter_by(project_id=project.id)
+        .order_by(Deploy.deployed_at.desc(), Deploy.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return {
+        "deploys": [
+            {
+                "id": d.id,
+                "provider": d.provider,
+                "status": d.status,
+                "commit_sha": d.commit_sha,
+                "commit_message": d.commit_message,
+                "deployed_at": _iso(d.deployed_at),
+                "duration_s": d.duration_s,
+                "logs_url": (
+                    render_logs_url(rd["service_id"], d.external_id)
+                    if d.provider == "render" else None
+                ),
+            }
+            for d in rows
+        ],
+        "render": {
+            "key_configured": rd["key_configured"],
+            "service_id": rd["service_id"],
+            "last_status": rd["last_status"],
+            "last_error": rd["last_error"],
+            "last_synced_at": rd["last_synced_at"],
+        },
+        "vercel": {"connected": False},
+    }
+
+
+def commits_out(db: Session, project: Project, limit: int = 5) -> dict:
+    """Detail-page commits from the stored GitHub snapshot.
+    Snapshots taken before Batch 6 hold only last_commit; fall
+    back to it so the section is honest before the next sync."""
+    gh = github_out(db, project)
+    data = gh["data"] or {}
+    commits = data.get("commits")
+    if not isinstance(commits, list) or not commits:
+        last = data.get("last_commit")
+        commits = [last] if isinstance(last, dict) else []
+    return {
+        "configured": gh["configured"],
+        "repo": gh["repo"],
+        "html_url": data.get("html_url"),
+        "open_issues": data.get("open_issues"),
+        "open_prs": data.get("open_prs"),
+        "last_status": gh["last_status"],
+        "last_error": gh["last_error"],
+        "last_synced_at": gh["last_synced_at"],
+        "commits": commits[:limit],
     }

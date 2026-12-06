@@ -60,6 +60,8 @@ ENDPOINT_LIMITS: dict[str, tuple[int, int]] = {
     "integrations/sync": (30, 3600),
     "integrations/configure": (30, 3600),    # ack/resolve per user / hour
     "incidents/read": (600, 3600),     # incident reads per user / hour
+    "projects/read": (600, 3600),      # Batch 6 detail reads / hour
+    "activity/read": (600, 3600),      # Batch 6 timeline reads / hour
 }
 
 _EVICT_THRESHOLD = 5000

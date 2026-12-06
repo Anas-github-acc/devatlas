@@ -1,8 +1,11 @@
-/* Integrations panel (Batch 5) — read-only GitHub + Render views.
+/* Integrations panel (Batch 5, trimmed in Batch 6) — the sync and
+ * configuration surface for GitHub + Render.
  *
- * Honesty rules, same as the rest of DevAtlas: a provider that is
- * not configured says so plainly (with the exact next step), a
- * failed sync shows its error, and numbers are real or absent. */
+ * Batch 6 moved the data display (last commits, deploy history)
+ * into the detail page's own sections, so this panel keeps only
+ * provider state, the service-ID form, and the Sync buttons — one
+ * home per datum. Honesty rules unchanged: a provider that is not
+ * configured says so plainly, with the exact next step. */
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
@@ -21,15 +24,13 @@ import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
 import { Skeleton } from "@/components/base/skeleton/skeleton";
 import { toast } from "@/components/base/toast/toast";
-import { cx } from "@/utils/cx";
 import {
   ApiError,
   integrationsApi,
-  type DeployRow,
   type IntegrationsOut,
   type Project,
 } from "../../lib/client.ts";
-import { formatDuration, formatRelative } from "../../lib/status.ts";
+import { formatRelative } from "../../lib/status.ts";
 
 function ProviderShell({
   icon: Icon,
@@ -77,50 +78,14 @@ function ErrorNote({ message }: { message: string }) {
   );
 }
 
-function DeployRowView({ deploy, nowMs }: { deploy: DeployRow; nowMs: number }) {
-  const meta =
-    deploy.status === "live"
-      ? { icon: RiCheckboxCircleLine, chip: "lime" as const, label: "Live" }
-      : deploy.status === "failed"
-        ? { icon: RiCloseCircleLine, chip: "rose" as const, label: "Failed" }
-        : { icon: RiLoader4Line, chip: "yellow" as const, label: "Building" };
-  return (
-    <li className="flex items-start gap-3 border-b border-separator-border py-3 last:border-0">
-      <meta.icon
-        className={cx(
-          "mt-0.5 size-4.5 shrink-0",
-          deploy.status === "live"
-            ? "text-state-success-text"
-            : deploy.status === "failed"
-              ? "text-notification-error-foreground"
-              : "text-state-warning-text",
-        )}
-        aria-hidden
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="truncate text-body-medium text-text-primary">
-          {deploy.commit_message ?? "Deploy"}
-        </p>
-        <p className="flex flex-wrap items-center gap-x-2 text-caption-1-medium text-text-tertiary">
-          {deploy.commit_sha ? (
-            <span className="font-mono">{deploy.commit_sha}</span>
-          ) : null}
-          {deploy.deployed_at ? (
-            <span>{formatRelative(deploy.deployed_at, nowMs)}</span>
-          ) : null}
-          {deploy.duration_s !== null ? (
-            <span>took {formatDuration(deploy.duration_s)}</span>
-          ) : null}
-        </p>
-      </div>
-      <Chip variant="caption" color={meta.chip}>
-        {meta.label}
-      </Chip>
-    </li>
-  );
-}
-
-export default function IntegrationsPanel({ project }: { project: Project }) {
+export default function IntegrationsPanel({
+  project,
+  onSynced,
+}: {
+  project: Project;
+  /** Batch 6: lets the detail page refresh its sections after a sync. */
+  onSynced?: () => void;
+}) {
   const reduceMotion = useReducedMotion();
   const [data, setData] = useState<IntegrationsOut | null>(null);
   const [loading, setLoading] = useState(true);
@@ -155,6 +120,7 @@ export default function IntegrationsPanel({ project }: { project: Project }) {
           ? await integrationsApi.syncGithub(project.id)
           : await integrationsApi.syncRender(project.id);
       setData(out);
+      onSynced?.();
       const status = provider === "github" ? out.github.last_status : out.render.last_status;
       toast.update(id, {
         title:
@@ -190,6 +156,7 @@ export default function IntegrationsPanel({ project }: { project: Project }) {
     try {
       const out = await integrationsApi.setRenderService(project.id, value);
       setData(out);
+      onSynced?.();
       setServiceInput("");
       toast.success("Render service saved", {
         description: "Sync now to pull its deploys.",
@@ -225,7 +192,7 @@ export default function IntegrationsPanel({ project }: { project: Project }) {
 
   const gh = data.github;
   const rd = data.render;
-  const commit = gh.data?.last_commit;
+  const latestDeploy = rd.deploys[0];
 
   return (
     <motion.div
@@ -288,23 +255,9 @@ export default function IntegrationsPanel({ project }: { project: Project }) {
               ) : null}
             </div>
 
-            {commit ? (
-              <div className="rounded-2xl bg-background-secondary-default px-4 py-3">
-                <p className="text-caption-1-medium tracking-wide text-text-tertiary uppercase">
-                  Last commit
-                </p>
-                <p className="mt-1 truncate text-body-medium text-text-primary">
-                  {commit.message}
-                </p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption-1-medium text-text-secondary">
-                  <span className="font-mono">{commit.sha}</span>
-                  {commit.author ? <span>{commit.author}</span> : null}
-                  {commit.date ? <span>{formatRelative(commit.date, nowMs)}</span> : null}
-                </p>
-              </div>
-            ) : gh.last_status === "ok" ? (
+            {gh.last_status === "ok" ? (
               <p className="text-body-regular text-text-secondary">
-                No commits found on the default branch yet.
+                Latest commits are listed in the Commits section above.
               </p>
             ) : null}
 
@@ -389,12 +342,30 @@ export default function IntegrationsPanel({ project }: { project: Project }) {
             <p className="text-caption-1-medium text-text-tertiary">
               Service <span className="font-mono text-text-secondary">{rd.service_id}</span>
             </p>
-            {rd.deploys.length > 0 ? (
-              <ul className="flex flex-col">
-                {rd.deploys.map((d) => (
-                  <DeployRowView key={d.id} deploy={d} nowMs={nowMs} />
-                ))}
-              </ul>
+            {latestDeploy ? (
+              <div className="flex items-center gap-2.5 rounded-2xl bg-background-secondary-default px-4 py-3">
+                {latestDeploy.status === "live" ? (
+                  <RiCheckboxCircleLine className="size-4.5 shrink-0 text-state-success-text" aria-hidden />
+                ) : latestDeploy.status === "failed" ? (
+                  <RiCloseCircleLine className="size-4.5 shrink-0 text-notification-error-foreground" aria-hidden />
+                ) : (
+                  <RiLoader4Line className="size-4.5 shrink-0 animate-spin text-state-warning-text" aria-hidden />
+                )}
+                <p className="min-w-0 truncate text-body-regular text-text-secondary">
+                  Latest deploy{" "}
+                  <span className="text-text-primary">
+                    {latestDeploy.status === "live"
+                      ? "live"
+                      : latestDeploy.status === "failed"
+                        ? "failed"
+                        : "building"}
+                  </span>
+                  {latestDeploy.deployed_at
+                    ? ` · ${formatRelative(latestDeploy.deployed_at, nowMs)}`
+                    : ""}
+                  {" — full history in Deploys above."}
+                </p>
+              </div>
             ) : rd.last_status === "ok" ? (
               <p className="text-body-regular text-text-secondary">
                 No deploys returned for this service yet.
