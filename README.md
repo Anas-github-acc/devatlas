@@ -76,10 +76,12 @@ Create `.env` in the repo root (never commit it):
 ```
 DATABASE_URL=postgresql+psycopg://…   # Neon pooled URL
 SECRET_KEY=…                          # long random string; backend refuses to boot without it
-DEVATLAS_OWNER_EMAIL=you@example.com
-DEVATLAS_OWNER_PASSWORD=…             # seeds the owner account on first boot
-RENDER_API_KEY=…                      # optional: enables Render deploy sync
+DEVATLAS_OWNER_PASSWORD=…             # seeds the owner account on first boot   # owner password for backend/scripts/seed_owner.py (owner email is set in that script)
+RENDER_API_KEY=…                      # optional: enables Render deploy sync            # optional; enables Render deploy sync
 ```
+
+`.env.example` lists every variable, including `CORS_ORIGINS` and
+`FRONTEND_URL` (both default to `http://localhost:5173`).
 
 Then:
 
