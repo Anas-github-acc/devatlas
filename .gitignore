@@ -15,3 +15,18 @@ shots/
 .pytest_cache/
 # Batch 7: the agent config holds the bearer token — never commit it.
 local-agent/devatlas-agent.json
+
+# Secrets hardening (2026-12-07): keys, certs, credentials, local DBs
+# must never be committed (API keys live only in .env).
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials.json
+service-account*.json
+*.secret
+*.db
+*.sqlite
+*.sqlite3
