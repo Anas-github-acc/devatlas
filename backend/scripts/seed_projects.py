@@ -1,4 +1,5 @@
-"""Seeds the 10 inventory projects from seed_projects.json.
+"""Seeds projects from seed_projects.local.json (your real inventory,
+if present) or the generic seed_projects.json example.
 
 Creates each project through the API as the owner (so validation and
 ownership run for real), then sets verified/verified_note directly
@@ -6,6 +7,7 @@ in the DB — the API never accepts `verified` from a client, by
 design. Safe to re-run: existing projects (matched by slug) are
 skipped.
 
+Set DEVATLAS_OWNER_EMAIL in .env (the owner account email).
 Usage (from backend/, with the venv active, after seed_owner.py):
     python scripts/seed_projects.py [--base-url http://localhost:8000]
 """
@@ -27,7 +29,7 @@ from app.db import SessionLocal  # noqa: E402
 from app.models import Project  # noqa: E402
 
 ORIGIN = "http://localhost:5173"
-OWNER_EMAIL = "khalidmasud22@gmail.com"
+OWNER_EMAIL = os.environ.get("DEVATLAS_OWNER_EMAIL", "")
 
 
 def main() -> int:
@@ -39,8 +41,10 @@ def main() -> int:
     if not password:
         print("DEVATLAS_OWNER_PASSWORD is not in .env — run seed_owner.py first")
         return 1
-    items = json.loads((BACKEND_DIR / "scripts" / "seed_projects.json")
-                       .read_text(encoding="utf-8"))
+    seed_file = BACKEND_DIR / "scripts" / "seed_projects.local.json"
+    if not seed_file.exists():
+        seed_file = BACKEND_DIR / "scripts" / "seed_projects.json"
+    items = json.loads(seed_file.read_text(encoding="utf-8"))
     with httpx.Client(base_url=base, timeout=30.0) as c:
         csrf = c.get("/api/v1/auth/csrf").json()["csrf_token"]
         h = {"X-CSRF-Token": csrf, "Origin": ORIGIN}

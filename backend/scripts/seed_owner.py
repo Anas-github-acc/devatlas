@@ -1,4 +1,4 @@
-r"""Creates the DevAtlas owner account (khalidmasud22@gmail.com) with a
+r"""Creates the DevAtlas owner account (DEVATLAS_OWNER_EMAIL from .env) with a
 strong random password. The password is stored ONLY in the laptop's
 D:\Projects\mission-control\.env as DEVATLAS_OWNER_PASSWORD
 (gitignored, never printed, never in chat). Khalid must change it
@@ -24,10 +24,13 @@ from app.auth import hash_password  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import User  # noqa: E402
 
-OWNER_EMAIL = "khalidmasud22@gmail.com"
+OWNER_EMAIL = os.environ.get("DEVATLAS_OWNER_EMAIL", "")
 
 
 def main() -> int:
+    if not OWNER_EMAIL:
+        print("DEVATLAS_OWNER_EMAIL is not set in .env")
+        return 1
     with SessionLocal() as db:
         existing = db.query(User).filter_by(email=OWNER_EMAIL).first()
         if existing is not None:
