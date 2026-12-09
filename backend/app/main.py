@@ -61,6 +61,7 @@ from .config import (
     MAX_BODY_BYTES,
     MIN_PASSWORD_LENGTH,
     POLLER_ENABLED,
+    REGISTRATION_OPEN,
     RESEND_API_KEY,
     RESET_TOKEN_EXPIRE_MINUTES,
 )
@@ -543,6 +544,8 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     verified — no account enumeration. No tokens are issued until the
     code is verified. Rate-limited per email (1/min, 5/hour) and per
     IP (10 registrations/hour)."""
+    if not REGISTRATION_OPEN:
+        raise HTTPException(403, "Registration is closed.")
     ratelimit.check_endpoint_allowed("auth/register", _client_ip(request))
     ratelimit.check_resend_allowed(body.email)
     ratelimit.record_resend(body.email)

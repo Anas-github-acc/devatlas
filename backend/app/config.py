@@ -116,6 +116,13 @@ COOKIE_SAMESITE = "none" if IS_PROD else "lax"
 assert not (COOKIE_SAMESITE == "none" and not COOKIE_SECURE), \
     "SameSite=None requires Secure"
 
+# Registration gate: a personal deployment serves exactly one owner.
+# Production defaults CLOSED; local dev defaults open so tests and
+# first-run setup keep working. Set REGISTRATION_OPEN=1 explicitly
+# to reopen (e.g. a fresh install that still needs its owner account).
+REGISTRATION_OPEN = os.environ.get(
+    "REGISTRATION_OPEN", "0" if IS_PROD else "1") == "1"
+
 # FRONTEND_URL is the base URL baked into password-reset links.
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 # Password-reset tokens: single-use, 30 minutes.
