@@ -34,3 +34,4 @@ shots-*/
 
 # Personal DevAtlas inventory (never commit)
 backend/scripts/seed_projects.local.json
+local-agent/devatlas-agent.local-backup.json
